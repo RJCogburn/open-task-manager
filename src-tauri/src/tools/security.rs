@@ -1,8 +1,8 @@
 //! The Security audit page: runs Lynis (CISOfy's open source auditing tool)
-//! and reads its report back. Lynis only reads; this app offers no fixes for
-//! what it finds, because security settings changed blindly can lock people
-//! out. Each finding carries the check's own description from Lynis's source,
-//! and a link to its code on GitHub, instead.
+//! and reads its report back. Lynis only reads. Each finding carries the
+//! check's own description from Lynis's source and a link to its code on
+//! GitHub; the narrow, undoable fixes for the findings that have a safe one
+//! live in `security_fix`.
 //!
 //! Without administrator rights Lynis skips the checks that need them; with
 //! them it runs through pkexec, which asks for the password.
