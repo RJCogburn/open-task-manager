@@ -6,7 +6,7 @@ A free task manager for Linux. It brings together the open source tools your
 system already has in one window, with live graphs.
 
 - **Overview**: CPU, memory, every GPU, every drive and every network interface at a glance
-- **Slowdown check**: what could be making your computer slow right now (programs waiting on the processor, memory or disks, swapping, hogs, full or failing drives, heat, slow start-up), each explained, some with a fix
+- **Slowdown check**: what could be making your computer slow right now (programs waiting on the processor, memory or disks, swapping, hogs, full or failing drives, heat, slow start-up), each explained, some with a fix; or watch for 30 seconds to catch stutters and spikes that come and go, with who was busiest at the worst moments
 - **History**: read back what the app recorded while you weren't watching, a day or part of one, with each line's average and peak; compare two days, such as before and after a change
 - **Pause the graphs**: click any graph to freeze every graph on the page at that moment, then step through time with the arrow keys
 - **Processes**: sortable, searchable; end, kill or change priority (asks for your password through polkit when a process belongs to someone else)
@@ -24,7 +24,7 @@ system already has in one window, with live graphs.
 - **Desktop widgets**: a see-through panel with the readings you pick, and a [readings feed](docs/readings-feed.md) so Plasma widgets, GNOME extensions or conky can show them too
 - **Plugins**: pages other people write, loaded from a folder once you approve them; see [writing a plugin](docs/plugins.md)
 - **Updates**: tells you when a new version is out; installs it on request or automatically (signed updates for the AppImage, .deb and .rpm)
-- **Settings**: graph style, units, start page, start at login, logging chosen hardware to CSV files, and switching off pages you don't use (their readings stop too, unless a widget or the log still uses them)
+- **Settings**: graph style, accent, background, sidebar, panel and text colours, units, start page, start at login, logging chosen hardware to CSV files, and switching off pages you don't use (their readings stop too, unless a widget or the log still uses them)
 
 ![Overview: every processor, graphics card, drive and network interface at a glance](docs/screenshots/overview.png)
 
@@ -49,8 +49,9 @@ system already has in one window, with live graphs.
 </details>
 
 No account, no telemetry and no paid tier. The app contacts the internet only
-when you run the internet speed test or check for drive firmware, and, if you
-agree to it, to ask GitHub once a day whether a newer version is out.
+when you run the internet speed test or check for drive firmware, when you
+install a missing tool (through your package manager), and, if you agree to
+it, to ask GitHub once a day whether a newer version is out.
 
 ## Install
 
@@ -122,9 +123,10 @@ it with your package manager (asking for your password first).
 The network and drive pages also use `iproute2`, `util-linux` and `curl`, which
 almost every system already has.
 
-- Arch: `sudo pacman -S lm_sensors smartmontools fio glmark2`
-- Debian, Ubuntu: `sudo apt install lm-sensors smartmontools fio glmark2`
-- Fedora: `sudo dnf install lm_sensors smartmontools fio glmark2`
+- Arch: `sudo pacman -S lm_sensors smartmontools fio glmark2 lynis fwupd nvme-cli`
+- Debian, Ubuntu: `sudo apt install lm-sensors smartmontools fio glmark2 lynis fwupd nvme-cli`
+- Fedora: `sudo dnf install lm_sensors smartmontools fio glmark2 lynis fwupd nvme-cli`
+- openSUSE: `sudo zypper install sensors smartmontools fio glmark2 lynis fwupd nvme-cli`
 
 ## Building from source
 
