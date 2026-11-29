@@ -128,6 +128,51 @@ export const credits = {
     group: "runs",
     program: "rpm",
   },
+  apt: {
+    name: "APT",
+    role: "Installing missing tools on Debian-based systems (apt-get). Used only if you install one.",
+    license: "GPL-2.0-or-later",
+    url: "https://salsa.debian.org/apt-team/apt",
+    group: "runs",
+  },
+  dnf: {
+    name: "DNF",
+    role: "Installing missing tools on Fedora (dnf). Used only if you install one.",
+    license: "GPL-2.0-or-later",
+    url: "https://github.com/rpm-software-management/dnf",
+    group: "runs",
+  },
+  zypper: {
+    name: "zypper",
+    role: "Installing missing tools on openSUSE (zypper). Used only if you install one.",
+    license: "GPL-2.0-or-later",
+    url: "https://github.com/openSUSE/zypper",
+    group: "runs",
+  },
+  cronie: {
+    name: "cronie",
+    role: "Commands your crontab runs at start-up, on the Startup page (crontab). Used only if installed.",
+    license: "ISC and GPL-2.0-or-later",
+    url: "https://github.com/cronie-crond/cronie",
+    group: "runs",
+    program: "crontab",
+  },
+  glib: {
+    name: "GLib",
+    role: "Emptying the Trash from the slowdown check (gio trash). Used only if you empty it.",
+    license: "LGPL-2.1-or-later",
+    url: "https://gitlab.gnome.org/GNOME/glib",
+    group: "runs",
+    program: "gio",
+  },
+  archAudit: {
+    name: "arch-audit",
+    role: "Installed packages with known security problems, from the Security audit on Arch-based systems. Used only if you ask.",
+    license: "MIT",
+    url: "https://gitlab.archlinux.org/archlinux/arch-audit",
+    group: "runs",
+    program: "arch-audit",
+  },
   polkit: {
     name: "polkit",
     role: "Asking for your password when a process belongs to another user (pkexec)",
@@ -175,6 +220,13 @@ export const credits = {
     url: "https://www.sandisk.com/",
     group: "service",
     proprietary: true,
+  },
+  lvfs: {
+    name: "fwupd.org (LVFS)",
+    role: "Firmware that drive makers publish for Linux. Contacted only when you click Check fwupd.org for updates.",
+    license: "Online service",
+    url: "https://fwupd.org/",
+    group: "service",
   },
   wdSsdFirmwareUpdate: {
     name: "wd_ssd_firmware_update",
@@ -333,7 +385,8 @@ export const groupTitles: Record<CreditGroup, { title: string; blurb: string }> 
   reads: { title: "Data it reads", blurb: "Read straight from the files the kernel provides." },
   service: {
     title: "Online services",
-    blurb: "Contacted only when you start the speed test, or check for updates (daily only if you agreed to it).",
+    blurb:
+      "Contacted only when you start the speed test or check a drive's firmware, or to check for updates (daily only if you agreed to it).",
   },
   inspired: {
     title: "Ideas borrowed from",
