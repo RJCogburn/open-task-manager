@@ -58,6 +58,9 @@ system already has in one window, with live graphs.
 **Security audit**: Lynis's findings, explained
 ![Security audit page](docs/screenshots/security.png)
 
+**Benchmarks**: processor, memory, disk, graphics and internet speed, kept between runs
+![Benchmarks page](docs/screenshots/benchmarks.png)
+
 </details>
 
 No account, no telemetry and no paid tier. The app contacts the internet only
