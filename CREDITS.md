@@ -19,10 +19,16 @@ not copied into it, so their licenses apply to them, not to this app.
 | [fio](https://github.com/axboe/fio) | Disk benchmark | GPL-2.0-only |
 | [glmark2](https://github.com/glmark2/glmark2) | Graphics benchmark (OpenGL) | GPL-3.0 |
 | [curl](https://curl.se/) | Internet speed test transfers | curl (MIT-style) |
-| [pacman](https://pacman.archlinux.page/) | Installed packages on Arch-based systems | GPL-2.0-or-later |
+| [pacman](https://pacman.archlinux.page/) | Installed packages on Arch-based systems, and installing missing tools there | GPL-2.0-or-later |
 | [Flatpak](https://flatpak.org/) | Installed Flatpak apps | LGPL-2.1-or-later |
 | [dpkg](https://wiki.debian.org/Teams/Dpkg) | Installed packages on Debian-based systems | GPL-2.0-or-later |
 | [RPM](https://rpm.org/) | Installed packages on Fedora, openSUSE and other RPM-based systems | GPL-2.0-or-later |
+| [APT](https://salsa.debian.org/apt-team/apt) | Installing missing tools on Debian-based systems (`apt-get`), only if you do | GPL-2.0-or-later |
+| [DNF](https://github.com/rpm-software-management/dnf) | Installing missing tools on Fedora (`dnf`), only if you do | GPL-2.0-or-later |
+| [zypper](https://github.com/openSUSE/zypper) | Installing missing tools on openSUSE (`zypper`), only if you do | GPL-2.0-or-later |
+| [cronie](https://github.com/cronie-crond/cronie) | Commands your crontab runs at start-up, on the Startup page (`crontab`), only if installed | ISC and GPL-2.0-or-later |
+| [GLib](https://gitlab.gnome.org/GNOME/glib) | Emptying the Trash from the slowdown check (`gio trash`), only if you do | LGPL-2.1-or-later |
+| [arch-audit](https://gitlab.archlinux.org/archlinux/arch-audit) | Installed packages with known security problems, from the Security audit on Arch-based systems, only if you ask | MIT |
 | [polkit](https://github.com/polkit-org/polkit) | Password prompt for acting on other users' processes (`pkexec`) | LGPL-2.0-or-later |
 | [xdg-utils](https://gitlab.freedesktop.org/xdg/xdg-utils) | Opening folders in the file manager (`xdg-open`) | MIT |
 | [systemd](https://systemd.io/) | Failed services and start-up times for the slowdown check, and switching services on and off on the Startup page (`systemctl`, `systemd-analyze`) | LGPL-2.1-or-later |
