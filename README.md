@@ -46,6 +46,18 @@ system already has in one window, with live graphs.
 **GPU**: NVIDIA and AMD side by side
 ![GPU page](docs/screenshots/gpu.png)
 
+**Slowdown check**: what could be holding the computer up, each line explained
+![Slowdown check page](docs/screenshots/slowdown.png)
+
+**History**: a day of recorded readings, with each line's average and peak
+![History page](docs/screenshots/history.png)
+
+**Startup**: everything that starts with the computer or your login, each with a switch
+![Startup page](docs/screenshots/startup.png)
+
+**Security audit**: Lynis's findings, explained
+![Security audit page](docs/screenshots/security.png)
+
 </details>
 
 No account, no telemetry and no paid tier. The app contacts the internet only
