@@ -51,7 +51,7 @@ appear at any time.
 | `swapUsed`, `swapTotal` | Swap in use and available, bytes |
 | `disks[]` | Each drive: `name` (`nvme0n1`), `label`, `read` and `write` in bytes per second, `busy` percent |
 | `nets[]` | Each interface: `name`, `rx` and `tx` in bytes per second, `rxTotal` and `txTotal` in bytes since boot |
-| `gpus[]` | Each graphics card: `name`, `util` percent, `memUsed` and `memTotal` bytes, `temp` °C, `power` W, `clockMhz`, `fan` percent. Any may be `null` |
+| `gpus[]` | Each graphics card: `id` (`nvidia0`, `card1`), `name`, `vendor` (`NVIDIA` or `AMD`), `source` (`nvidia-smi` or `amdgpu`), `util` percent, `memUsed` and `memTotal` bytes, `temp` °C, `power` and `powerLimit` W, `clockMhz`, `fan` percent. Any of the readings may be `null` |
 | `processes`, `threads` | How many are running |
 | `uptime` | Seconds since boot |
 | `load` | Load average over 1, 5 and 15 minutes |
