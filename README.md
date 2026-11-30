@@ -34,7 +34,7 @@ system already has in one window, with live graphs.
 **Disks**: each drive's model, space, temperature and health
 ![Disks page](docs/screenshots/disks.png)
 
-**Processes**: sort, search, end or change priority
+**Processes**: sort, search, end or change priority, and see which programs load the graphics card and fill its memory
 ![Processes page](docs/screenshots/processes.png)
 
 **Connections**: which programs are on the network, and who can reach them

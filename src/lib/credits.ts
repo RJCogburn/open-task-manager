@@ -260,7 +260,7 @@ export const credits = {
   },
   nvidiaSmi: {
     name: "NVIDIA System Management Interface",
-    role: "NVIDIA graphics card load, memory, temperature and power (nvidia-smi). Used only if the NVIDIA driver is installed.",
+    role: "NVIDIA graphics card load, memory, temperature and power, and each process's share of them (nvidia-smi). Used only if the NVIDIA driver is installed.",
     license: "Proprietary (NVIDIA driver license)",
     url: "https://developer.nvidia.com/system-management-interface",
     group: "runs",
@@ -269,7 +269,7 @@ export const credits = {
   },
   linux: {
     name: "Linux kernel",
-    role: "Processes, CPU, memory, disk and network counters (/proc), pressure stall information (/proc/pressure), AMD GPU readings (amdgpu), CPU power (RAPL)",
+    role: "Processes, CPU, memory, disk and network counters (/proc), pressure stall information (/proc/pressure), AMD GPU readings (amdgpu), each process's graphics card use (DRM fdinfo), CPU power (RAPL)",
     license: "GPL-2.0-only",
     url: "https://kernel.org/",
     group: "reads",

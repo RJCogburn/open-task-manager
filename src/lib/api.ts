@@ -112,6 +112,14 @@ export type Proc = {
   startTime: number;
   nice: number | null;
   kernel: boolean;
+  /** Busiest graphics card's load from this process, 0–100. */
+  gpu: number;
+  /** Graphics card memory (VRAM) in use, all cards together, in bytes. */
+  gpuMemory: number;
+  /** System memory mapped for graphics cards (GTT), in bytes. */
+  gpuShared: number;
+  /** Each card it uses; ids match the live sample's `gpus`. */
+  gpuCards: { id: string; util: number | null; memory: number; shared: number }[];
 };
 
 export type Reading = {
