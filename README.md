@@ -9,7 +9,7 @@ system already has in one window, with live graphs.
 - **Slowdown check**: what could be making your computer slow right now (programs waiting on the processor, memory or disks, swapping, hogs, full or failing drives, heat, slow start-up), each explained, some with a fix; or watch for 30 seconds to catch stutters and spikes that come and go, with who was busiest at the worst moments
 - **History**: read back what the app recorded while you weren't watching, a day or part of one, with each line's average and peak; compare two days, such as before and after a change
 - **Pause the graphs**: click any graph to freeze every graph on the page at that moment, then step through time with the arrow keys
-- **Processes**: sortable, searchable; end, kill or change priority (asks for your password through polkit when a process belongs to someone else)
+- **Processes**: sortable, searchable; end, kill or change priority (asks for your password through polkit when a process belongs to someone else); see which programs load each graphics card and how much of its memory they hold
 - **CPU, Memory, Disks, Network, GPU**: live graphs and details; per-thread CPU graphs; NVIDIA through `nvidia-smi`, AMD through the amdgpu driver
 - **Disks**: a card per drive with model, space, temperature and SMART health, and a folder-by-folder look at what fills it; each drive's firmware, updates from fwupd, known bad versions, and Western Digital updates with nvme-cli
 - **Network**: which programs use each interface, busiest first; flags programs that no installed package accounts for; internet speed test
@@ -129,7 +129,7 @@ it with your package manager (asking for your password first).
 |---|---|
 | Temperatures, fans, voltages | `lm_sensors` (`lm-sensors` on Debian and Ubuntu) |
 | Drive health | `smartmontools` |
-| NVIDIA graphics cards | the NVIDIA driver (`nvidia-smi`) |
+| NVIDIA graphics cards, and their use by each process | the NVIDIA driver (`nvidia-smi`) |
 | Disk benchmark | `fio` |
 | Graphics benchmark | `glmark2` |
 | Security audit | `lynis` |
@@ -206,6 +206,14 @@ drawing the interface share should be lower.
 | Processes | 1.5% | 6.2% | ~8% |
 
 On a 32-thread CPU, 4.6% of one core is about 0.15% of the whole processor.
+
+Since 0.86 the Processes page also reads each process's graphics card use. That
+adds about 0.25% of one core (2.5 ms per update with 950 processes), plus one
+`nvidia-smi pmon` on NVIDIA systems, which runs only while the page is open.
+
+AMD, Intel and other cards with a kernel driver report per-process use through
+`/proc/<pid>/fdinfo`, which shows only your own processes; `nvidia-smi` shows
+everyone's. Some drivers report memory but not load per process.
 Slower update speeds (2 s or 5 s, in Settings) cut this further. Pages you are
 not looking at do no work, apart from the shared once-a-second sample that
 keeps the graph history filled.
