@@ -41,3 +41,8 @@ rayon = "1"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 tokio = { version = "1", features = ["rt-multi-thread"] }
+
+# Local fix for an upstream bug: idle `blocking` pool threads (used by zbus) never
+# exit and wake every 500 ms. See patches/blocking/src/lib.rs (main_loop).
+[patch.crates-io]
+blocking = { path = "patches/blocking" }
