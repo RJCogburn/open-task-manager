@@ -4,7 +4,7 @@
   import { bytes, heat, pct, rate } from "$lib/format";
   import { live, poll } from "$lib/live.svelte";
 
-  type Key = "name" | "pid" | "user" | "cpu" | "memory" | "disk" | "status" | "nice";
+  type Key = "name" | "pid" | "user" | "cpu" | "memory" | "disk" | "gpu" | "gpuMemory" | "status" | "nice";
   const columns: { key: Key; label: string; num?: boolean; width?: number }[] = [
     { key: "name", label: "Name" },
     { key: "pid", label: "PID", num: true, width: 84 },
@@ -12,6 +12,8 @@
     { key: "cpu", label: "CPU", num: true, width: 84 },
     { key: "memory", label: "Memory", num: true, width: 100 },
     { key: "disk", label: "Disk", num: true, width: 100 },
+    { key: "gpu", label: "GPU", num: true, width: 76 },
+    { key: "gpuMemory", label: "GPU memory", num: true, width: 110 },
     { key: "status", label: "Status", width: 100 },
     { key: "nice", label: "Priority", num: true, width: 90 },
   ];
@@ -71,8 +73,25 @@
     cpu: list.reduce((a, p) => a + p.cpu, 0),
     memory: list.reduce((a, p) => a + p.memory, 0),
     disk: list.reduce((a, p) => a + p.diskRead + p.diskWrite, 0),
+    gpuMemory: list.reduce((a, p) => a + p.gpuMemory, 0),
   });
   const memTotal = $derived(live.sample?.memTotal ?? 1);
+  const gpus = $derived(live.sample?.gpus ?? []);
+  // All cards' memory together; 8 GiB when no card reports it.
+  const gpuMemTotal = $derived(gpus.reduce((a, g) => a + (g.memTotal ?? 0), 0) || 8 * 2 ** 30);
+
+  /** Each card the process uses, by name, for the cell's tooltip. */
+  function gpuTitle(p: Proc): string {
+    if (!p.gpuCards.length) return "Uses no graphics card";
+    return p.gpuCards
+      .map((c) => {
+        const name = gpus.find((g) => g.id === c.id)?.name ?? c.id;
+        const parts = [c.util == null ? "load not reported" : `${pct(c.util, 0)} load`, `${bytes(c.memory)} card memory`];
+        if (c.shared) parts.push(`${bytes(c.shared)} shared`);
+        return `${name}: ${parts.join(", ")}`;
+      })
+      .join("\n");
+  }
 
   function sortBy(key: Key) {
     if (sortKey === key) descending = !descending;
@@ -227,6 +246,7 @@
                 {#if c.key === "cpu"}<small>{pct(totals.cpu)}</small>{/if}
                 {#if c.key === "memory"}<small>{bytes(totals.memory)}</small>{/if}
                 {#if c.key === "disk"}<small>{rate(totals.disk)}</small>{/if}
+                {#if c.key === "gpuMemory"}<small>{bytes(totals.gpuMemory)}</small>{/if}
               </span>
               {#if sortKey === c.key}<span aria-hidden="true">{descending ? "↓" : "↑"}</span>{/if}
             </button>
@@ -245,6 +265,12 @@
           <td class="num" style:background={heat((p.memory / memTotal) * 8, "var(--mem)")}>{bytes(p.memory)}</td>
           <td class="num" style:background={heat((p.diskRead + p.diskWrite) / 50e6, "var(--disk)")}>
             {p.diskRead + p.diskWrite > 0 ? rate(p.diskRead + p.diskWrite) : "0"}
+          </td>
+          <td class="num" class:faint={!p.gpuCards.length} title={gpuTitle(p)} style:background={heat(p.gpu / 25, "var(--gpu)")}>
+            {p.gpuCards.length ? pct(p.gpu, 1) : "—"}
+          </td>
+          <td class="num" class:faint={!p.gpuCards.length} title={gpuTitle(p)} style:background={heat((p.gpuMemory / gpuMemTotal) * 8, "var(--gpu)")}>
+            {p.gpuMemory ? bytes(p.gpuMemory) : p.gpuShared ? `${bytes(p.gpuShared)} shared` : p.gpuCards.length ? "0" : "—"}
           </td>
           <td class="muted">{p.status}</td>
           <td class="num muted">{priorityLabel(p.nice)}</td>

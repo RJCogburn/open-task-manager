@@ -10,6 +10,8 @@ use crate::AppState;
 use crate::programs;
 use crate::sampler::Shared;
 
+mod gpu;
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcInfo {
@@ -28,6 +30,14 @@ pub struct ProcInfo {
     nice: Option<i32>,
     /// A kernel thread (kworker, ksoftirqd…) rather than a program.
     kernel: bool,
+    /// Busiest graphics card's load from this process, 0–100.
+    gpu: f32,
+    /// Graphics card memory (VRAM) in use, all cards together.
+    gpu_memory: u64,
+    /// System memory mapped for graphics cards, all cards together.
+    gpu_shared: u64,
+    /// Each card it uses; empty when it uses none.
+    gpu_cards: Vec<gpu::CardUse>,
 }
 
 #[tauri::command]
@@ -39,6 +49,8 @@ pub async fn processes(state: State<'_, AppState>) -> Result<Vec<ProcInfo>, Stri
 
 fn list(shared: &Mutex<Shared>) -> Vec<ProcInfo> {
     Shared::want_processes(shared);
+    // Read before taking the lock: it runs nvidia-smi and walks /proc.
+    let mut gpu_use = gpu::per_process();
     let s = shared.lock().unwrap();
     let cores = s.sys.cpus().len().max(1) as f32;
     let dt = s.elapsed;
@@ -49,6 +61,7 @@ fn list(shared: &Mutex<Shared>) -> Vec<ProcInfo> {
         .filter(|p| p.thread_kind() != Some(sysinfo::ThreadKind::Userland))
         .map(|p| {
             let disk = p.disk_usage();
+            let gpu_cards = gpu_use.remove(&p.pid().as_u32()).unwrap_or_default();
             let command = p.cmd().iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" ");
             ProcInfo {
                 pid: p.pid().as_u32(),
@@ -68,6 +81,10 @@ fn list(shared: &Mutex<Shared>) -> Vec<ProcInfo> {
                 start_time: p.start_time(),
                 nice: nice_of(p.pid().as_u32()),
                 kernel: p.thread_kind() == Some(sysinfo::ThreadKind::Kernel),
+                gpu: gpu_cards.iter().filter_map(|c| c.util).fold(0.0, f32::max),
+                gpu_memory: gpu_cards.iter().map(|c| c.memory).sum(),
+                gpu_shared: gpu_cards.iter().map(|c| c.shared).sum(),
+                gpu_cards,
             }
         })
         .collect()
