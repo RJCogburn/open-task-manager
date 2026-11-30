@@ -3,16 +3,25 @@
 //! AMD, Intel and other cards with a kernel DRM driver report each open
 //! render/card file in /proc/<pid>/fdinfo (the kernel's "drm-usage-stats"
 //! keys): busy time per engine and memory per region. NVIDIA's own driver does
-//! not, so its cards come from `nvidia-smi pmon`, one quick sample per call.
-//! Only processes this user may inspect show up for DRM cards; nvidia-smi
-//! sees all of them.
+//! not, so its cards come from one long-running `nvidia-smi pmon`, started
+//! while the process list is open. Only processes this user may inspect show
+//! up for DRM cards; nvidia-smi sees all of them.
+//!
+//! Checking every open file of every process for a card is most of the cost,
+//! so each process's files are listed again only every ten seconds or so; in
+//! between, just the card files it already had are read. The walk is done on
+//! one thread: spread over a thread pool it cost four times the CPU.
 
 use std::collections::HashMap;
 use std::fs;
-use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::io::{BufRead, BufReader};
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
 
-use rayon::prelude::*;
 use serde::Serialize;
 
 use crate::programs;
@@ -51,6 +60,17 @@ struct Previous {
 
 static PREVIOUS: Mutex<Option<Previous>> = Mutex::new(None);
 
+/// Each process's card files (fd numbers), and when to list all its files again.
+struct Scan {
+    next_full: Instant,
+    fds: Vec<String>,
+}
+
+/// One process's clients, and its card fds when all its files were listed.
+type Found = (u32, Vec<(ClientKey, Client)>, Option<Vec<String>>);
+
+static SCANS: LazyLock<Mutex<HashMap<u32, Scan>>> = LazyLock::new(Mutex::default);
+
 /// GPU use by process id. Processes that use no card are left out.
 pub fn per_process() -> HashMap<u32, Vec<CardUse>> {
     let mut out: HashMap<u32, Vec<CardUse>> = HashMap::new();
@@ -72,12 +92,34 @@ pub fn per_process() -> HashMap<u32, Vec<CardUse>> {
 }
 
 fn drm_use() -> Vec<(u32, CardUse)> {
-    let pids: Vec<u32> = fs::read_dir("/proc")
+    let mut pids: Vec<u32> = fs::read_dir("/proc")
         .map(|d| d.flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).collect())
         .unwrap_or_default();
-    let clients: HashMap<ClientKey, Client> = pids.par_iter().flat_map_iter(|&pid| clients_of(pid)).collect();
-
+    pids.sort_unstable();
     let now = Instant::now();
+    let mut scans = SCANS.lock().unwrap();
+    scans.retain(|pid, _| pids.binary_search(pid).is_ok());
+    let found: Vec<Found> = pids
+        .iter()
+        .map(|&pid| match scans.get(&pid).filter(|s| s.next_full > now) {
+            Some(scan) => (pid, read_clients(pid, &scan.fds).0, None),
+            None => {
+                let (clients, fds) = clients_of(pid);
+                (pid, clients, Some(fds))
+            }
+        })
+        .collect();
+    let mut clients: HashMap<ClientKey, Client> = HashMap::new();
+    for (pid, found, rescanned) in found {
+        if let Some(fds) = rescanned {
+            // Spread over 10–12 s so the full scans don't all fall on one refresh.
+            let next_full = now + Duration::from_millis(10_000 + u64::from(pid % 2000));
+            scans.insert(pid, Scan { next_full, fds });
+        }
+        clients.extend(found);
+    }
+    drop(scans);
+
     let mut previous = PREVIOUS.lock().unwrap();
     let elapsed_ns = previous.as_ref().map(|p| now.duration_since(p.at).as_nanos() as f64).filter(|&ns| ns > 0.0);
 
@@ -127,25 +169,31 @@ fn drm_use() -> Vec<(u32, CardUse)> {
         .collect()
 }
 
-/// The DRM clients a process holds open, read from its fdinfo.
-fn clients_of(pid: u32) -> Vec<(ClientKey, Client)> {
-    let dir = format!("/proc/{pid}/fd");
-    let Ok(fds) = fs::read_dir(&dir) else { return Vec::new() };
+/// The DRM clients a process holds open, looking through all its files, and
+/// the fd numbers that are cards.
+fn clients_of(pid: u32) -> (Vec<(ClientKey, Client)>, Vec<String>) {
+    let Ok(fds) = fs::read_dir(format!("/proc/{pid}/fd")) else { return Default::default() };
+    let fds: Vec<String> = fds.flatten().map(|fd| fd.file_name().to_string_lossy().into_owned()).collect();
+    read_clients(pid, &fds)
+}
+
+/// The DRM clients among the given fds, and which of them are cards.
+fn read_clients(pid: u32, fds: &[String]) -> (Vec<(ClientKey, Client)>, Vec<String>) {
     let mut out: HashMap<ClientKey, Client> = HashMap::new();
-    for fd in fds.flatten() {
+    let mut cards = Vec::new();
+    for fd in fds {
         // Only files under /dev/dri are cards; reading every fdinfo would cost more.
-        let Ok(target) = fs::read_link(fd.path()) else { continue };
+        let Ok(target) = fs::read_link(format!("/proc/{pid}/fd/{fd}")) else { continue };
         if !target.starts_with("/dev/dri") {
             continue;
         }
-        let Ok(info) = fs::read_to_string(format!("/proc/{pid}/fdinfo/{}", fd.file_name().to_string_lossy())) else {
-            continue;
-        };
+        cards.push(fd.clone());
+        let Ok(info) = fs::read_to_string(format!("/proc/{pid}/fdinfo/{fd}")) else { continue };
         if let Some((key, client)) = parse_fdinfo(pid, &info) {
             out.entry(key).or_insert(client);
         }
     }
-    out.into_iter().collect()
+    (out.into_iter().collect(), cards)
 }
 
 fn parse_fdinfo(pid: u32, info: &str) -> Option<(ClientKey, Client)> {
@@ -233,36 +281,100 @@ fn card_for(pdev: &str) -> String {
     cards.get(pdev).cloned().unwrap_or_else(|| pdev.to_string())
 }
 
+/// Rows from the running `nvidia-smi pmon`, by (card, pid), with when each was last printed.
+type PmonRows = HashMap<(String, u32), (CardUse, Instant)>;
+
+struct Pmon {
+    /// False once nvidia-smi has ended or would not start.
+    alive: Arc<AtomicBool>,
+    rows: Arc<Mutex<PmonRows>>,
+    /// When the process list last asked; pmon stops after a while without.
+    wanted: Arc<Mutex<Instant>>,
+}
+
+static PMON: Mutex<Option<Pmon>> = Mutex::new(None);
+
+/// How long pmon keeps running after the process list stops asking.
+const PMON_IDLE: Duration = Duration::from_secs(10);
+
 fn nvidia_use() -> Vec<(u32, CardUse)> {
     static HAS_SMI: OnceLock<bool> = OnceLock::new();
     if !*HAS_SMI.get_or_init(|| programs::which("nvidia-smi").is_some()) {
         return Vec::new();
     }
-    match programs::run("nvidia-smi", &["pmon", "-c", "1", "-s", "um"]) {
-        Ok(out) if out.status.success() => parse_pmon(&String::from_utf8_lossy(&out.stdout)),
-        _ => Vec::new(),
+    let mut pmon = PMON.lock().unwrap();
+    if !pmon.as_ref().is_some_and(|p| p.alive.load(Ordering::Relaxed)) {
+        *pmon = Some(start_pmon());
     }
+    let p = pmon.as_ref().unwrap();
+    *p.wanted.lock().unwrap() = Instant::now();
+    // pmon prints every second; a row not printed lately is a process that has let go of the card.
+    let mut rows = p.rows.lock().unwrap();
+    rows.retain(|_, (_, seen)| seen.elapsed() < Duration::from_millis(2500));
+    rows.iter().map(|((_, pid), (card, _))| (*pid, card.clone())).collect()
+}
+
+/// Starts `nvidia-smi pmon` and a thread that keeps the rows filled from it.
+/// The thread stops it once the process list has not asked for a while.
+fn start_pmon() -> Pmon {
+    let rows: Arc<Mutex<PmonRows>> = Arc::default();
+    let wanted = Arc::new(Mutex::new(Instant::now()));
+    // Set now, so the next refresh does not start a second one; cleared when it ends.
+    let alive = Arc::new(AtomicBool::new(true));
+    let (out, idle, running) = (rows.clone(), wanted.clone(), alive.clone());
+    // Started from this thread, which lives as long as it: the kernel stops it
+    // when the thread that started it ends, so it also stops if the app crashes.
+    thread::spawn(move || {
+        let mut command = Command::new("nvidia-smi");
+        command.args(["pmon", "-s", "um", "-d", "1"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+        unsafe {
+            command.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                Ok(())
+            });
+        }
+        if let Ok(mut child) = command.spawn() {
+            if let Some(stdout) = child.stdout.take() {
+                let mut parser = PmonParser::default();
+                for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                    if idle.lock().unwrap().elapsed() > PMON_IDLE {
+                        break;
+                    }
+                    if let Some((pid, card)) = parser.line(&line) {
+                        out.lock().unwrap().insert((card.id.clone(), pid), (card, Instant::now()));
+                    }
+                }
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        running.store(false, Ordering::Relaxed);
+    });
+    Pmon { alive, rows, wanted }
 }
 
 /// `nvidia-smi pmon` prints a header naming its columns (they vary by
 /// driver), then a row per process and card; "-" means no reading.
-fn parse_pmon(text: &str) -> Vec<(u32, CardUse)> {
-    let mut columns: Vec<&str> = Vec::new();
-    let mut out = Vec::new();
-    for line in text.lines() {
+#[derive(Default)]
+struct PmonParser {
+    columns: Vec<String>,
+}
+
+impl PmonParser {
+    fn line(&mut self, line: &str) -> Option<(u32, CardUse)> {
         if let Some(header) = line.strip_prefix('#') {
-            if columns.is_empty() {
-                columns = header.split_whitespace().collect();
+            if self.columns.is_empty() {
+                self.columns = header.split_whitespace().map(str::to_string).collect();
             }
-            continue;
+            return None;
         }
         let fields: Vec<&str> = line.split_whitespace().collect();
-        let get = |name: &str| columns.iter().position(|c| *c == name).and_then(|i| fields.get(i).copied());
-        let Some(pid) = get("pid").and_then(|p| p.parse().ok()) else { continue };
-        let Some(gpu) = get("gpu") else { continue };
+        let get = |name: &str| self.columns.iter().position(|c| c == name).and_then(|i| fields.get(i).copied());
+        let pid = get("pid")?.parse().ok()?;
+        let gpu = get("gpu")?;
         let num = |name: &str| get(name).and_then(|v| v.parse::<f32>().ok());
         let fb = num("fb").unwrap_or(0.0) as u64;
-        out.push((
+        Some((
             pid,
             CardUse {
                 id: format!("nvidia{gpu}"),
@@ -271,9 +383,8 @@ fn parse_pmon(text: &str) -> Vec<(u32, CardUse)> {
                 memory: fb << 20,
                 shared: 0,
             },
-        ));
+        ))
     }
-    out
 }
 
 #[cfg(test)]
@@ -286,7 +397,8 @@ mod tests {
                     # Idx           #    C/G      %      %      %      %      %      %     MB     MB    name \n\
                     \x20   0     412292     C     99     67      -      -      -      -  10574      0    python \n\
                     \x20   0     263753     G      -      -      -      -      -      -     13      0    Xwayland \n";
-        let rows = parse_pmon(text);
+        let mut parser = PmonParser::default();
+        let rows: Vec<_> = text.lines().filter_map(|l| parser.line(l)).collect();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].0, 412292);
         assert_eq!(rows[0].1.util, Some(99.0));
