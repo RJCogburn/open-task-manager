@@ -9,7 +9,7 @@ import { live } from "./live.svelte";
 import PluginChart from "./PluginChart.svelte";
 import PluginPage from "./PluginPage.svelte";
 import type { Tool } from "./tool";
-import { sections, tools } from "../tools/registry";
+import { byPlace, tools } from "../tools/registry";
 
 /** The host API version; it must match the manifest's apiVersion. */
 export const API_VERSION = 1;
@@ -49,11 +49,7 @@ export function allTools(): Tool[] {
       page: PluginPage,
       props: { plugin: p },
     }));
-  return [...tools, ...own].sort(
-    (a, b) =>
-      sections.findIndex((s) => s.id === a.section) - sections.findIndex((s) => s.id === b.section) ||
-      a.order - b.order,
-  );
+  return [...tools, ...own].sort(byPlace);
 }
 
 /** What a plugin's index.js default-exports. */

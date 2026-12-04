@@ -16,7 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use super::security_fix::{self, Action};
-use crate::logging::config_dir;
+use crate::logging::{config_dir, read_json, write_json};
 use crate::programs;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -88,7 +88,7 @@ fn saved_file() -> PathBuf {
 /// The last audit and earlier scores.
 #[tauri::command]
 pub fn security_last() -> Saved {
-    fs::read_to_string(saved_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    read_json(&saved_file())
 }
 
 /// Runs Lynis and returns what it found. Takes one to three minutes.
@@ -207,11 +207,7 @@ fn save(audit: &Audit) {
         saved.scores.drain(..excess);
     }
     saved.last = Some(audit.clone());
-    if fs::create_dir_all(config_dir()).is_ok()
-        && let Ok(text) = serde_json::to_string(&saved)
-    {
-        let _ = fs::write(saved_file(), text);
-    }
+    let _ = write_json(&saved_file(), &saved);
 }
 
 /// Tests whose advice is mostly for servers: separate partitions, banners,
@@ -245,7 +241,7 @@ const SERVER: [&str; 22] = [
 /// `suggestion[]` holding "TEST|text|details|solution|".
 fn parse(text: &str, admin: bool, local: &Local) -> Audit {
     let mut audit = Audit {
-        time: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
+        time: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
         admin,
         version: None,
         score: None,

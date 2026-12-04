@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 use crate::AppState;
-use crate::logging::config_dir;
+use crate::logging::{config_dir, read_json, write_json};
 use crate::sampler::Sample;
 
 /// The panel window's label, also used in the capabilities file.
@@ -83,15 +83,13 @@ fn size(c: &WidgetConfig) -> (f64, f64) {
 
 impl Widgets {
     pub fn load() -> Self {
-        let config =
-            fs::read_to_string(config_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let config = read_json(&config_file());
         Self { config: Mutex::new(config), ..Default::default() }
     }
 
     fn save(&self) -> Result<(), String> {
-        fs::create_dir_all(config_dir()).map_err(|e| e.to_string())?;
-        let text = serde_json::to_string_pretty(&*self.config.lock().unwrap()).map_err(|e| e.to_string())?;
-        fs::write(config_file(), text).map_err(|e| format!("Could not save the widget settings: {e}"))
+        write_json(&config_file(), &*self.config.lock().unwrap())
+            .map_err(|e| format!("Could not save the widget settings: {e}"))
     }
 
     /// Opens, resizes or closes the panel to match the settings.
@@ -105,27 +103,24 @@ impl Widgets {
             return Ok(());
         }
         let (width, height) = size(&c);
-        match existing {
-            Some(window) => {
-                let _ = window.set_size(LogicalSize::new(width, height));
+        if let Some(window) = existing {
+            let _ = window.set_size(LogicalSize::new(width, height));
+        } else {
+            let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html#widgets".into()))
+                .title("Open Task Manager widgets")
+                .inner_size(width, height)
+                .resizable(false)
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .skip_taskbar(true)
+                // Kept behind other windows where the desktop allows it (X11);
+                // on Wayland the desktop decides.
+                .always_on_bottom(true);
+            if let Some((x, y)) = c.position {
+                builder = builder.position(x, y);
             }
-            None => {
-                let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html#widgets".into()))
-                    .title("Open Task Manager widgets")
-                    .inner_size(width, height)
-                    .resizable(false)
-                    .decorations(false)
-                    .transparent(true)
-                    .shadow(false)
-                    .skip_taskbar(true)
-                    // Kept behind other windows where the desktop allows it (X11);
-                    // on Wayland the desktop decides.
-                    .always_on_bottom(true);
-                if let Some((x, y)) = c.position {
-                    builder = builder.position(x, y);
-                }
-                builder.build().map_err(|e| format!("Could not open the widget panel: {e}"))?;
-            }
+            builder.build().map_err(|e| format!("Could not open the widget panel: {e}"))?;
         }
         let _ = app.emit("widgets-changed", &c);
         Ok(())

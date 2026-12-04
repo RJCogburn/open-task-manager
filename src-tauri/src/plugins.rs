@@ -15,7 +15,7 @@ use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 
-use crate::logging::{config_dir, xdg};
+use crate::logging::{config_dir, read_json, write_json, xdg};
 use crate::programs;
 
 /// The plugin API this version of the app offers. A plugin names the one it
@@ -109,13 +109,11 @@ struct Approvals {
 }
 
 fn load_approvals() -> Approvals {
-    fs::read_to_string(approvals_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    read_json(&approvals_file())
 }
 
 fn save_approvals(a: &Approvals) -> Result<(), String> {
-    fs::create_dir_all(config_dir()).map_err(|e| e.to_string())?;
-    let text = serde_json::to_string_pretty(a).map_err(|e| e.to_string())?;
-    fs::write(approvals_file(), text).map_err(|e| e.to_string())
+    write_json(&approvals_file(), a)
 }
 
 /// FNV-1a over the manifest and the code. It only needs to notice changes:

@@ -65,7 +65,7 @@ fn list(shared: &Mutex<Shared>) -> Vec<ProcInfo> {
             let command = p.cmd().iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" ");
             ProcInfo {
                 pid: p.pid().as_u32(),
-                ppid: p.parent().map(|pp| pp.as_u32()),
+                ppid: p.parent().map(sysinfo::Pid::as_u32),
                 name: full_name(p),
                 command,
                 user: p
@@ -119,7 +119,7 @@ fn nice_of(pid: u32) -> Option<i32> {
 /// `needs-admin:`.
 fn explain(e: io::Error, what: &str) -> String {
     match e.raw_os_error() {
-        Some(libc::EPERM) | Some(libc::EACCES) => {
+        Some(libc::EPERM | libc::EACCES) => {
             format!("needs-admin:{what} needs administrator rights for this process.")
         }
         Some(libc::ESRCH) => "That process has already exited.".to_string(),

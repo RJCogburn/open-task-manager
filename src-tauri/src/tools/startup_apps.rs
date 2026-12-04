@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::logging::{config_dir, xdg};
+use crate::logging::{config_dir, read_json, write_json, xdg};
 use crate::programs::{self, parse_duration};
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -161,14 +161,13 @@ fn caution_for(unit: &str) -> Option<String> {
 
 /// systemd's escaping of a unit name part: "arch-update" → "arch\x2dupdate".
 fn escape(name: &str) -> String {
+    use std::fmt::Write;
     let mut out = String::new();
-    for (i, c) in name.chars().enumerate() {
-        if c.is_ascii_alphanumeric() || c == '_' || (c == '.' && i > 0) || c == ':' {
-            out.push(c);
+    for (i, b) in name.bytes().enumerate() {
+        if b.is_ascii_alphanumeric() || b == b'_' || b == b':' || (b == b'.' && i > 0) {
+            out.push(b as char);
         } else {
-            for b in c.to_string().bytes() {
-                out.push_str(&format!("\\x{b:02x}"));
-            }
+            let _ = write!(out, "\\x{b:02x}");
         }
     }
     out
@@ -235,7 +234,7 @@ fn parse_show(text: &str) -> HashMap<String, UnitInfo> {
                         .split(" ; ")
                         .find_map(|p| p.trim_start_matches("{ ").strip_prefix("argv[]="))
                         .unwrap_or_default()
-                        .to_string()
+                        .to_string();
                 }
                 "ActiveState" => {
                     info.state = match v {
@@ -278,7 +277,7 @@ fn turned_off_file() -> PathBuf {
 }
 
 fn turned_off() -> HashSet<String> {
-    fs::read_to_string(turned_off_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    read_json(&turned_off_file())
 }
 
 fn remember(id: &str, off: bool) {
@@ -288,11 +287,7 @@ fn remember(id: &str, off: bool) {
     } else {
         set.remove(id);
     }
-    if fs::create_dir_all(config_dir()).is_ok()
-        && let Ok(text) = serde_json::to_string(&set)
-    {
-        let _ = fs::write(turned_off_file(), text);
-    }
+    let _ = write_json(&turned_off_file(), &set);
 }
 
 fn services(user: bool, off: &HashSet<String>) -> Vec<Item> {
@@ -487,7 +482,7 @@ fn set_hidden(text: &str, hidden: bool, marker: bool) -> String {
             continue;
         }
         let key = t.split_once('=').map(|(k, _)| k.trim());
-        if in_entry && matches!(key, Some("Hidden") | Some(OVERRIDE_KEY)) {
+        if in_entry && matches!(key, Some("Hidden" | OVERRIDE_KEY)) {
             continue;
         }
         if in_entry && key == Some("X-GNOME-Autostart-enabled") && !hidden {

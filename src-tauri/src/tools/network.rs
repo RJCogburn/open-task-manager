@@ -161,7 +161,7 @@ fn counters(line: &str) -> Option<(u64, u64)> {
 
 fn interface_of(local: &str, addresses: &HashMap<IpAddr, String>) -> String {
     let ip = local.parse::<IpAddr>().ok().map(|ip| match ip {
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(ip),
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
         v4 => v4,
     });
     match ip.and_then(|ip| addresses.get(&ip)) {
@@ -342,7 +342,7 @@ pub async fn process_source(state: State<'_, AppState>, pid: u32) -> Result<Proc
             false,
             crate::sampler::process_refresh(),
         );
-        if let Some(parent) = s.sys.process(id).and_then(|p| p.parent()) {
+        if let Some(parent) = s.sys.process(id).and_then(sysinfo::Process::parent) {
             s.sys.refresh_processes_specifics(
                 sysinfo::ProcessesToUpdate::Some(&[parent]),
                 false,

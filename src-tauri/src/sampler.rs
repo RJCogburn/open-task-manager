@@ -78,8 +78,7 @@ impl Shared {
 /// Processes running, from /proc, without reading any of them.
 fn count_processes() -> usize {
     fs::read_dir("/proc")
-        .map(|d| d.flatten().filter(|e| e.file_name().as_encoded_bytes().iter().all(u8::is_ascii_digit)).count())
-        .unwrap_or(0)
+        .map_or(0, |d| d.flatten().filter(|e| e.file_name().as_encoded_bytes().iter().all(u8::is_ascii_digit)).count())
 }
 
 pub(crate) fn process_refresh() -> ProcessRefreshKind {
@@ -187,10 +186,10 @@ pub fn spawn(
                 let sys = &s.sys;
                 let load = System::load_average().map(|l| [l.one, l.five, l.fifteen]).unwrap_or_default();
                 Sample {
-                    time: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
+                    time: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
                     cpu: sys.global_cpu_usage(),
-                    cores: sys.cpus().iter().map(|c| c.usage()).collect(),
-                    freqs: sys.cpus().iter().map(|c| c.frequency()).collect(),
+                    cores: sys.cpus().iter().map(sysinfo::Cpu::usage).collect(),
+                    freqs: sys.cpus().iter().map(sysinfo::Cpu::frequency).collect(),
                     cpu_temp: None,
                     mem_used: sys.total_memory().saturating_sub(sys.available_memory()),
                     mem_total: sys.total_memory(),

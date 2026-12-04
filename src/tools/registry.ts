@@ -9,13 +9,13 @@ export const sections = [
   { id: "tools", title: "Tools" },
 ] as const;
 
+/** Orders tools by section, then by their order within it. */
+export const byPlace = (a: Tool, b: Tool) =>
+  sections.findIndex((s) => s.id === a.section) - sections.findIndex((s) => s.id === b.section) || a.order - b.order;
+
 export const tools: Tool[] = Object.values(found)
   .map((m) => m.default)
-  .sort(
-    (a, b) =>
-      sections.findIndex((s) => s.id === a.section) - sections.findIndex((s) => s.id === b.section) ||
-      a.order - b.order,
-  );
+  .sort(byPlace);
 
 const ids = new Set<string>();
 for (const t of tools) {
