@@ -2,7 +2,6 @@
 //! the window closed. Linux tray hosts don't pass clicks on the icon itself
 //! to the app, so everything goes through its menu.
 
-use std::fs;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -12,7 +11,7 @@ use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager, State, Wry};
 
 use crate::AppState;
-use crate::logging::config_dir;
+use crate::logging::{config_dir, read_json, write_json};
 use crate::sampler::Sample;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -44,8 +43,7 @@ fn config_file() -> std::path::PathBuf {
 
 impl Tray {
     pub fn load() -> Self {
-        let config =
-            fs::read_to_string(config_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let config = read_json(&config_file());
         Self { config: Mutex::new(config), ..Default::default() }
     }
 
@@ -144,9 +142,7 @@ pub fn tray_get(state: State<'_, AppState>) -> TrayConfig {
 
 #[tauri::command]
 pub fn tray_set(app: AppHandle, state: State<'_, AppState>, config: TrayConfig) -> Result<(), String> {
-    fs::create_dir_all(config_dir()).map_err(|e| e.to_string())?;
-    let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
-    fs::write(config_file(), text).map_err(|e| format!("Could not save the tray settings: {e}"))?;
+    write_json(&config_file(), &config).map_err(|e| format!("Could not save the tray settings: {e}"))?;
     let show_usage = config.show_usage;
     *state.tray.config.lock().unwrap() = config;
     state.tray.apply(&app)?;

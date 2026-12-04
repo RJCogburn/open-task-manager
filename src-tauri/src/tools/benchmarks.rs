@@ -48,7 +48,7 @@ pub async fn bench_cpu() -> Result<CpuScore, String> {
     blocking(|| {
         let duration = Duration::from_secs(3);
         let single = cpu_work(duration);
-        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+        let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
         let multi = std::thread::scope(|s| {
             let handles: Vec<_> = (0..threads).map(|_| s.spawn(|| cpu_work(duration))).collect();
             handles.into_iter().map(|h| h.join().unwrap_or(0.0)).sum()

@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -57,6 +57,20 @@ pub fn config_dir() -> PathBuf {
     xdg("XDG_CONFIG_HOME", ".config").join("open-task-manager")
 }
 
+/// Reads a JSON settings file, or the default when it is missing or unreadable.
+pub fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
+    fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// Writes a JSON settings file, making its folder first.
+pub fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    fs::write(path, text).map_err(|e| e.to_string())
+}
+
 fn log_dir() -> PathBuf {
     xdg("XDG_DATA_HOME", ".local/share").join("open-task-manager").join("logs")
 }
@@ -74,10 +88,7 @@ fn config_file() -> PathBuf {
 
 impl Logger {
     pub fn load() -> Self {
-        let config = fs::read_to_string(config_file())
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        let config = read_json(&config_file());
         Self { config: Mutex::new(config), last: Mutex::new(None), day: Mutex::new(String::new()) }
     }
 
@@ -233,8 +244,7 @@ fn remove_old(dir: &std::path::Path, keep_days: u64) {
 
 /// Today's date and the time now, in local time: "2026-11-01" and "2026-11-01 14:03:05".
 fn local_time() -> (String, String) {
-    let now =
-        SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as libc::time_t;
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as libc::time_t;
     // SAFETY: localtime_r writes only into the struct it is given.
     let tm = unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
@@ -263,7 +273,7 @@ pub fn logging_get(state: State<'_, AppState>) -> LogStatus {
         .flatten()
         .flatten()
         .filter_map(|e| e.metadata().ok())
-        .filter(|m| m.is_file())
+        .filter(std::fs::Metadata::is_file)
         .map(|m| m.len())
         .collect();
     LogStatus {
@@ -276,9 +286,7 @@ pub fn logging_get(state: State<'_, AppState>) -> LogStatus {
 
 #[tauri::command]
 pub fn logging_set(state: State<'_, AppState>, config: LogConfig) -> Result<(), String> {
-    fs::create_dir_all(config_dir()).map_err(|e| e.to_string())?;
-    let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
-    fs::write(config_file(), text).map_err(|e| format!("Could not save the logging settings: {e}"))?;
+    write_json(&config_file(), &config).map_err(|e| format!("Could not save the logging settings: {e}"))?;
     if config.enabled {
         fs::create_dir_all(log_dir()).map_err(|e| e.to_string())?;
     }
@@ -308,7 +316,7 @@ pub fn log_days() -> Vec<LogDay> {
     for entry in fs::read_dir(log_dir()).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Some((kind, day)) = name.strip_suffix(".csv").and_then(split_name) else { continue };
-        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        let size = entry.metadata().map_or(0, |m| m.len());
         match days.iter_mut().find(|d| d.day == day) {
             Some(d) => {
                 d.kinds.push(kind.to_string());
@@ -451,13 +459,12 @@ fn collect(points: Vec<Point>, from: u32, to: u32, n: u32, slice: u32) -> Vec<Lo
         if p.secs < from || p.secs >= to || !p.value.is_finite() {
             continue;
         }
-        let i = match lines.iter().position(|l| l.0 == p.group && l.1 == p.label) {
-            Some(i) => i,
-            None => {
-                let acc = Acc { sums: vec![(0.0, 0); n as usize], total: 0.0, count: 0, max: None };
-                lines.push((p.group, p.label, acc));
-                lines.len() - 1
-            }
+        let i = if let Some(i) = lines.iter().position(|l| l.0 == p.group && l.1 == p.label) {
+            i
+        } else {
+            let acc = Acc { sums: vec![(0.0, 0); n as usize], total: 0.0, count: 0, max: None };
+            lines.push((p.group, p.label, acc));
+            lines.len() - 1
         };
         let acc = &mut lines[i].2;
         let s = &mut acc.sums[((p.secs - from) / slice).min(n - 1) as usize];
@@ -510,7 +517,8 @@ fn parse(kind: &str, text: &str, out: &mut Vec<Point>) {
         let f: Vec<&str> = line.split(',').collect();
         let Some(secs) = f.first().and_then(|t| seconds(t)) else { continue };
         let num = |name: &str| at(name).and_then(|i| f.get(i)).and_then(|v| v.parse::<f64>().ok());
-        let name = |name: &str| at(name).and_then(|i| f.get(i)).map(|v| v.to_string()).unwrap_or_default();
+        let name =
+            |name: &str| at(name).and_then(|i| f.get(i)).map(std::string::ToString::to_string).unwrap_or_default();
         let mut add = |g: &str, label: String, value: Option<f64>| {
             if let Some(value) = value {
                 out.push(Point { group: group(g), label, secs, value });

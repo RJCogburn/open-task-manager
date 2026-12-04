@@ -224,7 +224,7 @@ pub(crate) fn sensor_temp(name: &str) -> Option<f64> {
     let dirs = [device.clone(), device.join("hwmon")];
     dirs.iter()
         .filter_map(|d| fs::read_dir(d).ok())
-        .flat_map(|d| d.flatten())
+        .flat_map(std::iter::Iterator::flatten)
         .filter(|e| e.file_name().to_string_lossy().starts_with("hwmon"))
         .find_map(|e| fs::read_to_string(e.path().join("temp1_input")).ok()?.trim().parse::<f64>().ok())
         .map(|m| m / 1000.0)
@@ -328,7 +328,7 @@ pub async fn drive_health_admin(state: State<'_, AppState>) -> Result<(), String
         let out = programs::run("pkexec", &args)?;
         if out.stdout.is_empty() {
             return Err(match out.status.code() {
-                Some(126) | Some(127) => "Cancelled.".into(),
+                Some(126 | 127) => "Cancelled.".into(),
                 _ => String::from_utf8_lossy(&out.stderr).trim().to_string(),
             });
         }

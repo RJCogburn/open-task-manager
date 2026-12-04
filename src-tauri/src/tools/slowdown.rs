@@ -13,6 +13,7 @@
 //! need administrator rights ask for the password through polkit.
 
 use std::collections::HashSet;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -401,7 +402,7 @@ fn memory_low(facts: &Facts) -> Check {
     let pct = if total > 0 { available as f64 / total as f64 * 100.0 } else { 100.0 };
     let mut detail = format!("{} of {} is free ({pct:.0}%).", gb(available), gb(total));
     if let Some(h) = facts.hogs.first() {
-        detail += &format!(" The biggest program is {}, using {}.", h.name, gb(h.memory));
+        let _ = write!(detail, " The biggest program is {}, using {}.", h.name, gb(h.memory));
     }
     let c = if pct < 5.0 {
         check("memory-low", "bad", "Memory is nearly full", detail)
@@ -500,17 +501,15 @@ fn trash_dir() -> PathBuf {
 /// Bytes in the user's Trash, roughly: file sizes, not blocks used.
 fn trash_size() -> u64 {
     fn walk(dir: &std::path::Path) -> u64 {
-        fs::read_dir(dir)
-            .map(|d| {
-                d.flatten()
-                    .map(|e| match e.metadata() {
-                        Ok(m) if m.is_dir() => walk(&e.path()),
-                        Ok(m) => m.len(),
-                        Err(_) => 0,
-                    })
-                    .sum()
-            })
-            .unwrap_or(0)
+        fs::read_dir(dir).map_or(0, |d| {
+            d.flatten()
+                .map(|e| match e.metadata() {
+                    Ok(m) if m.is_dir() => walk(&e.path()),
+                    Ok(m) => m.len(),
+                    Err(_) => 0,
+                })
+                .sum()
+        })
     }
     walk(&trash_dir().join("files"))
 }
@@ -521,7 +520,7 @@ fn disk_space() -> Vec<Check> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     let mut fine = 0;
-    for d in disks.iter() {
+    for d in &disks {
         let fs_name = d.file_system().to_string_lossy();
         // fuseblk is a real drive (NTFS); other FUSE mounts, like a running
         // AppImage's, are not.

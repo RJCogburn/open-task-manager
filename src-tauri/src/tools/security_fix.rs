@@ -7,13 +7,14 @@
 //! app, or changes one permission, and is recorded so it can be undone from
 //! the page. Changes run through pkexec, which asks for the password.
 
+use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 
-use crate::logging::config_dir;
+use crate::logging::{config_dir, read_json, write_json};
 use crate::programs;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -354,7 +355,7 @@ pub fn extra(test: &str, text: &str, report: &str, log: &str) -> Extra {
                  SP 800-63B): people forced to change them pick weaker ones. A long password you don't reuse \
                  elsewhere is what matters."
                     .into(),
-            )
+            );
         }
         "AUTH-9328" => {
             x.advice = Some(
@@ -362,14 +363,14 @@ pub fn extra(test: &str, text: &str, report: &str, log: &str) -> Extra {
                  other user accounts; with one user it changes little, and can stop shared folders and some \
                  programs working."
                     .into(),
-            )
+            );
         }
         "AUTH-9262" => {
             x.advice = Some(
                 "This only checks new passwords set with the passwd command, against rules such as length. On a \
                  computer only you use, you choose your own password; make it long and not used anywhere else."
                     .into(),
-            )
+            );
         }
         "PKGS-7312" => {
             x.advice = Some(
@@ -377,30 +378,30 @@ pub fn extra(test: &str, text: &str, report: &str, log: &str) -> Extra {
                  updating as you normally do (for example sudo pacman -Syu). It's best done yourself rather than \
                  from here, so you can see what changes."
                     .into(),
-            )
+            );
         }
         "USB-1000" => {
             x.advice = Some(
                 "Not recommended on a desktop: it would stop USB sticks, card readers and external drives \
                  working. It's meant for servers in shared spaces."
                     .into(),
-            )
+            );
         }
         "FILE-6310" => {
             x.advice = Some(
                 "Only possible when installing or repartitioning, and of little use on a desktop. Leave it.".into(),
-            )
+            );
         }
         "HRDN-7222" => {
             x.advice =
-                Some("Matters on shared servers. On a computer you build software on, you need the compilers.".into())
+                Some("Matters on shared servers. On a computer you build software on, you need the compilers.".into());
         }
         "PRNT-2308" => {
             x.advice = Some(
                 "CUPS, the printing service, can be reached from the network. If you don't share a printer with \
                  other computers, that's normal and nothing needs changing."
                     .into(),
-            )
+            );
         }
         _ => {}
     }
@@ -455,9 +456,10 @@ fn sysctls(report: &str, x: &mut Extra) {
         };
         let ufw = ufw_value(&ufw_text(), &key).filter(|v| v != value);
         if let Some(theirs) = &ufw {
-            explain.push_str(&format!(
+            let _ = write!(
+                explain,
                 " ufw, the firewall, sets it to {theirs} each time it starts, so its setting in {UFW_SYSCTL} changes too."
-            ));
+            );
         }
         x.actions.push(action(
             "sysctl",
@@ -509,15 +511,11 @@ fn changes_file() -> std::path::PathBuf {
 
 #[tauri::command]
 pub fn security_changes() -> Vec<Change> {
-    fs::read_to_string(changes_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    read_json(&changes_file())
 }
 
 fn save_changes(changes: &[Change]) {
-    if fs::create_dir_all(config_dir()).is_ok()
-        && let Ok(text) = serde_json::to_string_pretty(changes)
-    {
-        let _ = fs::write(changes_file(), text);
-    }
+    let _ = write_json(&changes_file(), changes);
 }
 
 /// Applies a fix, or runs a read-only check, offered with a finding.
@@ -536,8 +534,7 @@ pub async fn security_fix(fix: String, target: Option<String>) -> Result<FixResu
                 undo_target,
                 time: std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_millis() as u64)
-                    .unwrap_or(0),
+                    .map_or(0, |d| d.as_millis() as u64),
             });
             save_changes(&changes);
         }
@@ -625,7 +622,7 @@ fn apply(fix: &str, target: Option<&str>) -> Result<Applied, String> {
                 "# Kernel settings made by Open Task Manager's Security audit.\n# Undo them there, or delete this file and restart.\n",
             );
             for (k, v) in &kept {
-                text.push_str(&format!("{k} = {v}\n"));
+                let _ = writeln!(text, "{k} = {v}");
             }
             let sets: Vec<String> = pairs.iter().map(|(k, v)| format!("{k}={v}")).collect();
             // ufw's file: settings made here go in it too where it sets them
@@ -647,7 +644,7 @@ fn apply(fix: &str, target: Option<&str>) -> Result<Applied, String> {
             }
             // The new ufw file goes through a copy only this user can reach;
             // root then writes it over ufw's, keeping its owner and permissions.
-            let staged = if ufw_new != ufw_old { Some(stage(&ufw_new)?) } else { None };
+            let staged = if ufw_new == ufw_old { None } else { Some(stage(&ufw_new)?) };
             let args: Vec<String> = [
                 "/bin/sh",
                 "-c",

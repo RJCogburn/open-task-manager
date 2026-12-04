@@ -79,10 +79,8 @@ pub async fn slowdown_watch(state: State<'_, AppState>, seconds: u32) -> Result<
     let shared = state.shared.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let seconds = seconds.clamp(5, 120) as usize;
-        let started = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
+        let started =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         let kinds = ["cpu", "memory", "io"];
         let mut totals: Vec<Option<u64>> = kinds.iter().map(|k| stall_total(k)).collect();
         let mut swap = swap_pages();
@@ -327,7 +325,7 @@ fn analyse(points: &[Point], tracks: &HashMap<u32, Track>, cores: usize) -> Vec<
         .iter()
         .filter_map(|(pid, t)| {
             let spikes = t.cpu.iter().filter(|&&c| c >= 80.0).count();
-            let peak = t.cpu.iter().cloned().fold(0.0f32, f32::max);
+            let peak = t.cpu.iter().copied().fold(0.0f32, f32::max);
             let usual = t.cpu.iter().sum::<f32>() / n as f32;
             (spikes > 0 && spikes <= n / 2 && usual < peak / 3.0).then_some((*pid, t, spikes, peak))
         })

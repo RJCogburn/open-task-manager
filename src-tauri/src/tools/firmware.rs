@@ -417,7 +417,7 @@ struct WdRelease {
 
 fn wd_release(props_path: &str, model: &str) -> Result<WdRelease, String> {
     let xml = fetch(&format!("{WD_SERVER}/{props_path}"))?;
-    let one = |tag: &str| tags(&xml, tag).first().map(|s| s.to_string()).unwrap_or_default();
+    let one = |tag: &str| tags(&xml, tag).first().map(std::string::ToString::to_string).unwrap_or_default();
     let file = one("fwfile");
     // It becomes part of a URL and a file name: nothing but a plain name.
     if !file.ends_with(".fluf") || !file.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
@@ -537,7 +537,7 @@ pub async fn wd_firmware_install(device: String, version: String) -> Result<Stri
             "curl",
             &["-fsSL", "--max-time", "300", "--proto", "=https", "-o", &file.to_string_lossy(), &release.url],
         )?;
-        if !out.status.success() || fs::metadata(&file).map(|m| m.len()).unwrap_or(0) == 0 {
+        if !out.status.success() || fs::metadata(&file).map_or(0, |m| m.len()) == 0 {
             let _ = fs::remove_file(&file);
             return Err("The firmware couldn't be downloaded; nothing was changed.".into());
         }
@@ -569,7 +569,7 @@ pub async fn wd_firmware_install(device: String, version: String) -> Result<Stri
 }
 
 fn xdg_runtime() -> std::path::PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir)
+    std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, std::path::PathBuf::from)
 }
 
 #[cfg(test)]

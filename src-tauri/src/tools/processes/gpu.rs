@@ -101,9 +101,10 @@ fn drm_use() -> Vec<(u32, CardUse)> {
     scans.retain(|pid, _| pids.binary_search(pid).is_ok());
     let found: Vec<Found> = pids
         .iter()
-        .map(|&pid| match scans.get(&pid).filter(|s| s.next_full > now) {
-            Some(scan) => (pid, read_clients(pid, &scan.fds).0, None),
-            None => {
+        .map(|&pid| {
+            if let Some(scan) = scans.get(&pid).filter(|s| s.next_full > now) {
+                (pid, read_clients(pid, &scan.fds).0, None)
+            } else {
                 let (clients, fds) = clients_of(pid);
                 (pid, clients, Some(fds))
             }

@@ -234,11 +234,13 @@ export function board(node: HTMLElement, options: { group: string; min: number }
     });
   });
   boards.set(group, schedule);
-  node.addEventListener("pointerdown", onpointerdown);
-  node.addEventListener("pointermove", onpointermove);
-  node.addEventListener("pointerup", onpointerup);
-  node.addEventListener("pointercancel", onpointerup);
-  node.addEventListener("keydown", onkeydown);
+  const listening = listen(node, {
+    pointerdown: onpointerdown,
+    pointermove: onpointermove,
+    pointerup: onpointerup,
+    pointercancel: onpointerup,
+    keydown: onkeydown,
+  });
   node.classList.add("board");
   schedule();
 
@@ -253,11 +255,7 @@ export function board(node: HTMLElement, options: { group: string; min: number }
       changes.disconnect();
       stop();
       boards.delete(group);
-      node.removeEventListener("pointerdown", onpointerdown);
-      node.removeEventListener("pointermove", onpointermove);
-      node.removeEventListener("pointerup", onpointerup);
-      node.removeEventListener("pointercancel", onpointerup);
-      node.removeEventListener("keydown", onkeydown);
+      listening.abort();
     },
   };
 }
@@ -374,11 +372,13 @@ export function card(node: HTMLElement, options: CardOptions) {
     queueMicrotask(() => node.focus());
   }
 
-  node.addEventListener("pointerdown", onpointerdown);
-  node.addEventListener("pointermove", onpointermove);
-  node.addEventListener("pointerup", onpointerup);
-  node.addEventListener("pointercancel", onpointerup);
-  node.addEventListener("keydown", onkeydown);
+  const listening = listen(node, {
+    pointerdown: onpointerdown,
+    pointermove: onpointermove,
+    pointerup: onpointerup,
+    pointercancel: onpointerup,
+    keydown: onkeydown,
+  });
 
   return {
     update(next: CardOptions) {
@@ -392,11 +392,19 @@ export function card(node: HTMLElement, options: CardOptions) {
       stop();
       present[group] = (present[group] ?? []).filter((x) => x !== id);
       arrange.cards--;
-      node.removeEventListener("pointerdown", onpointerdown);
-      node.removeEventListener("pointermove", onpointermove);
-      node.removeEventListener("pointerup", onpointerup);
-      node.removeEventListener("pointercancel", onpointerup);
-      node.removeEventListener("keydown", onkeydown);
+      listening.abort();
     },
   };
+}
+
+/** Adds each handler to `node`; aborting the returned controller removes them all. */
+function listen(
+  node: HTMLElement,
+  handlers: { [K in keyof HTMLElementEventMap]?: (e: HTMLElementEventMap[K]) => void },
+) {
+  const ac = new AbortController();
+  for (const [type, fn] of Object.entries(handlers)) {
+    node.addEventListener(type, fn as EventListener, { signal: ac.signal });
+  }
+  return ac;
 }
