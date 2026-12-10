@@ -56,6 +56,9 @@ fn package(program: &str) -> Option<[&'static str; 4]> {
         "curl" => ["curl"; 4],
         "nvme" => ["nvme-cli"; 4],
         "lynis" => ["lynis"; 4],
+        "clamscan" => ["clamav"; 4],
+        // ClamUI is packaged for Arch only; elsewhere it comes from Flathub.
+        "clamui" => ["clamui", "", "", ""],
         "fwupdmgr" => ["fwupd"; 4],
         "lspci" => ["pciutils"; 4],
         "pkexec" => ["polkit", "pkexec", "polkit", "polkit"],
@@ -87,6 +90,9 @@ fn manager() -> Option<(usize, &'static [&'static str])> {
 fn install_command(program: &str) -> Option<Vec<String>> {
     let (i, command) = manager()?;
     let name = package(program)?[i];
+    if name.is_empty() {
+        return None;
+    }
     Some(command.iter().copied().chain([name]).map(str::to_string).collect())
 }
 

@@ -16,6 +16,10 @@ depends=(
   'curl'
   'polkit'
   'xdg-utils'
+  # The Security audit and Virus scan pages come with their tools.
+  'lynis'
+  'clamav'
+  'clamui'
 )
 makedepends=('git' 'cargo' 'nodejs' 'npm')
 optdepends=(
