@@ -205,6 +205,22 @@ export const credits = {
     group: "runs",
     program: "lynis",
   },
+  clamav: {
+    name: "ClamAV",
+    role: "The virus scan (clamdscan through the ClamAV daemon when it runs, clamscan otherwise). Used only if installed.",
+    license: "GPL-2.0-only",
+    url: "https://www.clamav.net/",
+    group: "runs",
+    program: "clamscan",
+  },
+  clamui: {
+    name: "ClamUI",
+    role: "Scheduled scans, other folders and quarantine, opened from the Virus scan page. Used only if installed.",
+    license: "MIT",
+    url: "https://clamui.com/",
+    group: "runs",
+    program: "clamui",
+  },
   fwupd: {
     name: "fwupd",
     role: "Drive firmware versions and updates from the LVFS (fwupdmgr)",

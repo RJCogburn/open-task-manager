@@ -35,6 +35,8 @@ pub mod slowdown;
 pub mod slowdown_watch;
 #[cfg(feature = "startup-apps")]
 pub mod startup_apps;
+#[cfg(feature = "virus-scan")]
+pub mod virus_scan;
 
 /// Tools this build left out, by their id in `src/tools/`, so the window can
 /// leave out their pages too.
@@ -52,6 +54,7 @@ pub fn missing_tools() -> Vec<&'static str> {
         ("security", cfg!(feature = "security-audit")),
         ("slowdown", cfg!(feature = "slowdown")),
         ("startup", cfg!(feature = "startup-apps")),
+        ("virus", cfg!(feature = "virus-scan")),
     ]
     .into_iter()
     .filter(|&(_, built)| !built)

@@ -290,6 +290,26 @@ export type Audit = {
 };
 /** The last audit, and earlier scores as [time, admin, score], oldest first. */
 export type SavedAudits = { last: Audit | null; scores: [number, boolean, number][] };
+/** What the Virus scan page knows about ClamAV on this computer. */
+export type VirusStatus = {
+  installed: boolean;
+  /** When the newest virus definitions were published, in Unix milliseconds. */
+  definitions: number | null;
+  daemon: boolean;
+  updater: boolean;
+  clamui: boolean;
+};
+export type VirusFound = { path: string; name: string };
+export type VirusScan = {
+  time: number;
+  target: "downloads" | "home";
+  folder: string;
+  seconds: number;
+  scanned: number | null;
+  found: VirusFound[];
+  errors: number;
+};
+export type SavedVirusScan = { last: VirusScan | null };
 export type PluginInfo = {
   id: string;
   name: string;
@@ -481,6 +501,13 @@ export const api = {
   securityFix: (fix: string, target: string | null) =>
     invoke<{ message: string; output: string | null }>("security_fix", { fix, target }),
   securityUndo: (index: number) => invoke<string>("security_undo", { index }),
+  virusStatus: () => invoke<VirusStatus>("virus_status"),
+  virusLast: () => invoke<SavedVirusScan>("virus_last"),
+  virusScan: (target: "downloads" | "home") => invoke<VirusScan>("virus_scan", { target }),
+  virusCancel: () => invoke<void>("virus_cancel"),
+  virusTrash: (path: string) => invoke<SavedVirusScan>("virus_trash", { path }),
+  virusOpenClamui: () => invoke<void>("virus_open_clamui"),
+  virusEnableUpdates: () => invoke<void>("virus_enable_updates"),
   securityChanges: () => invoke<AuditChange[]>("security_changes"),
   slowdownFix: (fix: string, target: string | null) => invoke<string>("slowdown_fix", { fix, target }),
   pluginsList: () => invoke<PluginInfo[]>("plugins_list"),

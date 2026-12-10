@@ -240,6 +240,20 @@ pub fn run() {
             tools::slowdown_watch::slowdown_watch_stop,
             #[cfg(feature = "slowdown")]
             tools::slowdown::slowdown_fix,
+            #[cfg(feature = "virus-scan")]
+            tools::virus_scan::virus_status,
+            #[cfg(feature = "virus-scan")]
+            tools::virus_scan::virus_last,
+            #[cfg(feature = "virus-scan")]
+            tools::virus_scan::virus_scan,
+            #[cfg(feature = "virus-scan")]
+            tools::virus_scan::virus_cancel,
+            #[cfg(feature = "virus-scan")]
+            tools::virus_scan::virus_trash,
+            #[cfg(feature = "virus-scan")]
+            tools::virus_scan::virus_open_clamui,
+            #[cfg(feature = "virus-scan")]
+            tools::virus_scan::virus_enable_updates,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Open Task Manager");
