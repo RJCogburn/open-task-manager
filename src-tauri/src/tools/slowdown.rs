@@ -237,6 +237,9 @@ pub(super) fn endable(h: &Hog) -> bool {
                 | "kwin_x11"
                 | "plasmashell"
                 | "gnome-shell"
+                | "labwc"
+                | "quickshell"
+                | "qs"
                 | "Xorg"
                 | "Xwayland"
                 | "sddm"
@@ -1073,6 +1076,8 @@ mod tests {
     #[test]
     fn never_offers_to_end_the_desktop() {
         assert!(!endable(&hog("plasmashell", 99.0)));
+        assert!(!endable(&hog("labwc", 99.0))); // Bridge Desktop's compositor and shell
+        assert!(!endable(&hog("qs", 99.0)));
         assert!(endable(&hog("python3", 99.0)));
     }
 
