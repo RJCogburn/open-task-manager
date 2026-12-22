@@ -40,6 +40,7 @@ const RESERVED: &[&str] = &[
     "history",
     "security",
     "startup",
+    "virus",
     "settings",
     "about",
     "widgets",

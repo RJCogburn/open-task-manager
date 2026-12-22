@@ -124,7 +124,8 @@ If you built the Arch package, update by building it again: in your clone, run
 
 Everything works without these. A few features use them when they're
 installed, and when one is missing, the page that needs it offers to install
-it with your package manager (asking for your password first).
+it with your package manager (asking for your password first). The Arch package
+installs `lynis`, `clamav` and `clamui` along with the app.
 
 | Feature | Needs |
 |---|---|
@@ -167,9 +168,9 @@ To add a tool of your own, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Every tool with a Rust side can be left out of a build: `benchmarks`,
 `connections`, `disk-space`, `disks`, `installed-apps`, `network`, `processes`,
-`security-audit`, `sensors`, `slowdown` and `startup-apps`. CPU, Memory, GPU,
-Overview and History are always in. Name the tools to keep, and the pages of
-the rest are left out too:
+`security-audit`, `sensors`, `slowdown`, `startup-apps` and `virus-scan`. CPU,
+Memory, GPU, Overview and History are always in. Name the tools to keep, and
+the pages of the rest are left out too:
 
 ```sh
 npm run tauri build -- --features processes,disks,sensors -- --no-default-features
