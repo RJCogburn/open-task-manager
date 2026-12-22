@@ -253,7 +253,11 @@ pub fn run() {
             #[cfg(feature = "virus-scan")]
             tools::virus_scan::virus_open_clamui,
             #[cfg(feature = "virus-scan")]
-            tools::virus_scan::virus_enable_updates,
+            tools::virus_scan::virus_updates,
+            #[cfg(feature = "virus-scan")]
+            tools::virus_scan::options::virus_options,
+            #[cfg(feature = "virus-scan")]
+            tools::virus_scan::options::virus_options_set,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Open Task Manager");

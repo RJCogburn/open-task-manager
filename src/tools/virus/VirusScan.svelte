@@ -1,18 +1,19 @@
 <!--
   Virus scan: checks the Downloads or home folder with ClamAV and lists
   anything it flags. Scanning changes nothing; a flagged file moves to the
-  Trash only when asked, so it can still be restored. Scheduled scans, other
-  folders and quarantine are ClamUI's, which this page opens.
+  Trash only when asked, so it can still be restored. The options cover all
+  of ClamAV's scan settings. Scheduled scans and quarantine are ClamUI's, which this page opens.
 -->
 <script lang="ts">
   import { onDestroy } from "svelte";
   import InstallPrompt from "$lib/InstallPrompt.svelte";
+  import ScanOptions from "./ScanOptions.svelte";
   import PageHeader from "$lib/PageHeader.svelte";
-  import { api, parseError, type VirusScan, type VirusStatus } from "$lib/api";
+  import { api, parseError, type VirusScan, type VirusStatus, type VirusTarget } from "$lib/api";
 
   let status = $state<VirusStatus | null>(null);
   let scan = $state<VirusScan | null>(null);
-  let running = $state<"downloads" | "home" | null>(null);
+  let running = $state<VirusTarget | null>(null);
   let started = $state(0);
   let now = $state(Date.now());
   let error = $state("");
@@ -23,9 +24,13 @@
   api.virusLast().then((s) => (scan ??= s.last));
 
   const timer = setInterval(() => (now = Date.now()), 1000);
-  onDestroy(() => clearInterval(timer));
+  let later: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => {
+    clearInterval(timer);
+    clearTimeout(later);
+  });
 
-  async function run(target: "downloads" | "home") {
+  async function run(target: VirusTarget) {
     running = target;
     started = Date.now();
     error = "";
@@ -52,11 +57,13 @@
     }
   }
 
-  async function enableUpdates() {
-    busy = "updates";
+  async function updates(action: "on" | "off" | "now") {
+    busy = action;
     try {
-      await api.virusEnableUpdates();
+      await api.virusUpdates(action);
       await refresh();
+      // The service downloads in the background; look again once it has had time to.
+      if (action !== "off") later = setTimeout(refresh, 15_000);
     } catch (e) {
       const message = parseError(e).message;
       if (message !== "Cancelled.") error = message;
@@ -74,10 +81,19 @@
   }
 
   const elapsed = $derived(Math.max(0, Math.round((now - started) / 1000)));
-  const ageDays = $derived(status?.definitions ? Math.floor((now - status.definitions) / 86_400_000) : null);
+  const ageDays = $derived(status?.definitions.length ? Math.max(0, Math.floor((now - status.definitions[0].published) / 86_400_000)) : null);
   const when = (t: number) => new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   const duration = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`);
-  const place = (t: string) => (t === "home" ? "home folder" : "Downloads");
+  const place = (t: VirusTarget) => ({ home: "home folder", downloads: "Downloads", folder: "chosen folder" })[t];
+  /** Which limit a skipped file went past, from ClamAV's name for it. */
+  const limits: Record<string, string> = {
+    MaxFileSize: "over the size limit",
+    MaxScanSize: "more data inside than the limit",
+    MaxFiles: "more files inside than the limit",
+    MaxRecursion: "too many archives inside archives",
+    MaxScanTime: "took longer than the limit",
+  };
+  const why = (name: string) => limits[name.split(".").pop() ?? ""] ?? name;
 </script>
 
 <PageHeader title="Virus scan" subtitle="Your files checked against known malware by ClamAV">
@@ -120,33 +136,50 @@
       <b>Virus definitions</b>
       <p class="muted">
         {#if ageDays == null}
-          None found. ClamAV can't recognise anything until freshclam has downloaded them.
+          None found. ClamAV can't recognise anything until they have been downloaded.
         {:else}
-          Published {when(status.definitions!)}{ageDays >= 1 ? `, ${ageDays} ${ageDays === 1 ? "day" : "days"} ago` : ""}.
-          {#if ageDays > 3}<span class="warn">Out of date: new threats appear daily.</span>{/if}
+          {#if status.updated}Last updated {when(status.updated)}.{/if}
+          {#if ageDays > 3}<span class="warn">Out of date: the newest are {ageDays} days old, and new threats appear daily.</span>{/if}
         {/if}
       </p>
+      {#if status.definitions.length}
+        <table>
+          <thead><tr><th>Set</th><th>Version</th><th>Signatures</th><th>Published</th></tr></thead>
+          <tbody>
+            {#each status.definitions as d (d.name)}
+              <tr>
+                <td>{d.name}</td>
+                <td>{d.version}</td>
+                <td>{d.signatures.toLocaleString()}</td>
+                <td>{new Date(d.published).toLocaleDateString(undefined, { dateStyle: "medium" })}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {/if}
     </div>
     <div>
       <b>Automatic updates</b>
       <p class="muted">
         {#if status.updater}
-          On: freshclam checks for new definitions every few hours.
+          On: ClamAV checks for new definitions through the day.
         {:else}
           Off.
-          <button class="btn" disabled={busy !== ""} onclick={enableUpdates}>
-            {busy === "updates" ? "Turning on…" : "Turn on"}
-          </button>
-          <span class="faint">asks for your password</span>
         {/if}
+      </p>
+      <p class="buttons">
+        <button class="btn" disabled={busy !== ""} onclick={() => updates("now")}>{busy === "now" ? "Updating…" : "Update now"}</button>
+        <button class="btn" disabled={busy !== ""} onclick={() => updates(status?.updater ? "off" : "on")}>
+          {busy === "on" || busy === "off" ? "Changing…" : status.updater ? "Turn off" : "Turn on"}
+        </button>
+        <span class="faint">asks for your password</span>
       </p>
     </div>
     <div>
       <b>Scanner</b>
       <p class="muted">
-        {status.daemon
-          ? "The ClamAV service is running, so scans start at once."
-          : "The ClamAV service isn't running; each scan first spends about half a minute loading the definitions."}
+        ClamAV{status.engine ? ` ${status.engine}` : ""}. Each scan first spends a few seconds loading the definitions.
+        {#if status.daemon}The ClamAV service is running too; the options below can have scans use it.{/if}
       </p>
     </div>
   </section>
@@ -160,11 +193,17 @@
       <p class="muted">
         {running === "home"
           ? "A whole home folder can take from a few minutes to an hour, depending on how much is in it."
-          : "Downloads usually takes seconds."}
+          : running === "downloads"
+            ? "Downloads usually takes seconds."
+            : "How long it takes depends on how much is in it."}
         You can keep using the computer meanwhile.
       </p>
     </div>
   </section>
+{/if}
+
+{#if status?.installed}
+  <ScanOptions busy={running != null} onscan={() => run("folder")} onerror={(m) => (error = m)} />
 {/if}
 
 {#if scan && !running}
@@ -176,6 +215,20 @@
       scanned {when(scan.time)} in {duration(scan.seconds)}.
       {#if scan.errors}{scan.errors} {scan.errors === 1 ? "file" : "files"} couldn't be read.{/if}
     </p>
+    {#if scan.skippedCount}
+      <details>
+        <summary>
+          {scan.skippedCount.toLocaleString()}
+          {scan.skippedCount === 1 ? "file" : "files"} not fully checked, because of the limits in Scan options
+        </summary>
+        <ul>
+          {#each scan.skipped as f, i (i)}
+            <li class="detail">{f.path} · {why(f.name)}</li>
+          {/each}
+        </ul>
+        {#if scan.skippedCount > scan.skipped.length}<p class="muted">The first {scan.skipped.length} are listed.</p>{/if}
+      </details>
+    {/if}
     {#if !clean}
       <p class="muted">
         A flagged file isn't always harmful: game cracks, password tools and some installers are flagged for what they could
@@ -217,7 +270,7 @@
 <style>
   .health {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
     gap: 16px;
     margin-bottom: 14px;
   }
@@ -226,6 +279,38 @@
   }
   .warn {
     color: var(--warn);
+  }
+  .health table {
+    margin-top: 8px;
+    font-size: 12px;
+    border-spacing: 0;
+  }
+  .health th {
+    font-weight: 500;
+    text-align: left;
+    color: var(--muted);
+  }
+  .health th,
+  .health td {
+    padding: 2px 14px 2px 0;
+  }
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  details {
+    margin-top: 10px;
+  }
+  summary {
+    cursor: pointer;
+    color: var(--warn);
+  }
+  details ul {
+    max-height: 240px;
+    overflow: auto;
+    padding-left: 18px;
   }
   .running {
     display: flex;

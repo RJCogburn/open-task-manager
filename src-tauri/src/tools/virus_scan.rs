@@ -1,8 +1,7 @@
 //! The Virus scan page: scans the Downloads or home folder with ClamAV (the
-//! open source antivirus engine) and reads its answer back. It uses the
-//! ClamAV daemon when it is running, which has the virus definitions loaded
-//! already, and the stand-alone scanner otherwise. Scanning only reads; a
-//! file it flags moves to the Trash only when asked, and only one the last
+//! open source antivirus engine), or another one, and reads its answer back.
+//! It uses the stand-alone scanner, which takes the page's options, or the
+//! ClamAV daemon if the user prefers it. Scanning only reads; a file it flags moves to the Trash only when asked, and only one the last
 //! scan flagged. Scheduled scans and quarantine are ClamUI's, which the page
 //! opens.
 
@@ -18,6 +17,9 @@ use serde::{Deserialize, Serialize};
 use crate::logging::{config_dir, read_json, write_json};
 use crate::programs;
 
+pub mod options;
+use options::Options;
+
 /// Where ClamAV keeps its virus definitions on every distribution it ships on.
 const DEFINITIONS: &str = "/var/lib/clamav";
 /// The daemon's socket: Arch and Fedora's path, then Debian's.
@@ -27,13 +29,29 @@ const SOCKETS: [&str; 3] = ["/run/clamav/clamd.ctl", "/run/clamd.scan/clamd.sock
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     installed: bool,
-    /// When the newest definitions were published, in Unix milliseconds.
-    definitions: Option<u64>,
+    /// ClamAV's own version, such as "1.5.5".
+    engine: Option<String>,
+    /// The virus definitions on this computer, newest first.
+    definitions: Vec<Definitions>,
+    /// When new definitions last arrived, in Unix milliseconds.
+    updated: Option<u64>,
     /// Whether the daemon is running, so scans start at once.
     daemon: bool,
     /// Whether freshclam keeps the definitions up to date.
     updater: bool,
     clamui: bool,
+}
+
+/// One of ClamAV's definitions files, from the header it starts with.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Definitions {
+    /// "daily", "main" or "bytecode".
+    name: String,
+    version: u64,
+    signatures: u64,
+    /// When ClamAV published it, in Unix milliseconds.
+    published: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -49,7 +67,7 @@ pub struct Found {
 pub struct Scan {
     /// Unix time in milliseconds.
     time: u64,
-    /// "downloads" or "home".
+    /// "downloads", "home" or "folder".
     target: String,
     folder: String,
     seconds: u64,
@@ -57,7 +75,17 @@ pub struct Scan {
     found: Vec<Found>,
     /// Files that couldn't be read, such as ones only root may open.
     errors: u64,
+    /// Files past one of the limits, so not scanned, or not all of it.
+    #[serde(default)]
+    skipped: Vec<Found>,
+    /// How many there were; the list stops at `MAX_SKIPPED`.
+    #[serde(default)]
+    skipped_count: u64,
 }
+
+const MAX_SKIPPED: usize = 200;
+/// What ClamAV calls a file that went past a limit; which one follows.
+const LIMIT_PREFIX: &str = "Heuristics.Limits.Exceeded";
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -79,12 +107,15 @@ pub fn virus_last() -> Saved {
 
 #[tauri::command]
 pub fn virus_status() -> Status {
-    let active = |unit: &str| {
-        programs::run("systemctl", &["is-active", "--quiet", unit]).is_ok_and(|o| o.status.success())
-    };
+    let active =
+        |unit: &str| programs::run("systemctl", &["is-active", "--quiet", unit]).is_ok_and(|o| o.status.success());
+    let installed = programs::which("clamscan").is_some();
+    let (definitions, updated) = read_definitions(Path::new(DEFINITIONS));
     Status {
-        installed: programs::which("clamscan").is_some(),
-        definitions: newest_definitions(Path::new(DEFINITIONS)),
+        installed,
+        engine: installed.then(engine_version).flatten(),
+        definitions,
+        updated,
         daemon: socket().is_some() && programs::which("clamdscan").is_some(),
         updater: active("clamav-freshclam.service") || active("clamav-freshclam-once.timer"),
         clamui: programs::which("clamui").is_some(),
@@ -139,16 +170,26 @@ pub fn virus_open_clamui() -> Result<(), String> {
         .map_err(|e| format!("Could not open ClamUI: {e}"))
 }
 
-/// Turns on freshclam's service, which keeps the definitions up to date.
-/// Polkit asks for the password.
+/// Changes how the definitions are kept up to date: "on" and "off" switch
+/// freshclam's service, "now" gets the newest ones. Polkit asks for the password.
 #[tauri::command]
-pub async fn virus_enable_updates() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let out = programs::run("pkexec", &["systemctl", "enable", "--now", "clamav-freshclam.service"])?;
+pub async fn virus_updates(action: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        const UNIT: &str = "clamav-freshclam.service";
+        let running = || programs::run("systemctl", &["is-active", "--quiet", UNIT]).is_ok_and(|o| o.status.success());
+        let args: &[&str] = match action.as_str() {
+            "on" => &["systemctl", "enable", "--now", UNIT],
+            "off" => &["systemctl", "disable", "--now", UNIT],
+            // The service checks as it starts, and may hold freshclam's log.
+            "now" if running() => &["systemctl", "restart", UNIT],
+            "now" => &["freshclam"],
+            _ => return Err(format!("Unknown action {action}")),
+        };
+        let out = programs::run("pkexec", args)?;
         match out.status.code() {
             Some(0) => Ok(()),
             Some(126) => Err("Cancelled.".into()),
-            _ => Err(format!("Turning on updates didn't work: {}", String::from_utf8_lossy(&out.stderr).trim())),
+            _ => Err(format!("That didn't work: {}", String::from_utf8_lossy(&out.stderr).trim())),
         }
     })
     .await
@@ -183,9 +224,11 @@ fn socket() -> Option<&'static str> {
 }
 
 fn scan(target: &str) -> Result<Scan, String> {
+    let options = Options::load();
     let folder = match target {
         "downloads" => downloads(),
         "home" => home(),
+        "folder" => options.folder(&home()).ok_or("Type the folder's full path, such as /run/media/you/Drive.")?,
         _ => return Err("Unknown folder.".into()),
     };
     if !folder.is_dir() {
@@ -204,23 +247,37 @@ fn scan(target: &str) -> Result<Scan, String> {
         }
     }
     let places: Vec<String> = places.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-    // The daemon has the definitions loaded already; the stand-alone scanner
-    // spends half a minute loading them first. With --fdpass the daemon
-    // reads files through this user's own access, so it sees what they see.
-    let (program, args): (&str, Vec<&str>) = if socket().is_some() && programs::which("clamdscan").is_some() {
-        ("clamdscan", ["--fdpass", "--multiscan", "--infected", "--"].into_iter().chain(places.iter().map(String::as_str)).collect())
+    // With --fdpass the daemon reads files through this user's own access,
+    // so it sees what they see.
+    let service = options.use_service() && socket().is_some() && programs::which("clamdscan").is_some();
+    let (program, mut args) = if service {
+        ("clamdscan", vec!["--fdpass".to_string(), "--multiscan".into(), "--infected".into()])
     } else if programs::which("clamscan").is_some() {
-        ("clamscan", ["--recursive", "--infected", "--"].into_iter().chain(places.iter().map(String::as_str)).collect())
+        let mut args = vec!["--recursive".to_string(), "--infected".into()];
+        args.extend(options.args(&home()));
+        ("clamscan", args)
     } else {
         return Err(programs::missing("clamscan"));
     };
+    args.push("--".into());
+    args.extend(places);
+    let mut result = run_scanner(program, &args)?;
+    result.time = now_ms();
+    result.target = target.into();
+    result.folder = folder_s;
+    let _ = write_json(&saved_file(), &Saved { last: Some(result.clone()) });
+    Ok(result)
+}
+
+/// Runs clamscan or clamdscan, so that it can be stopped, and reads its answer.
+fn run_scanner(program: &str, args: &[String]) -> Result<Scan, String> {
     let mut slot = RUNNING.lock().unwrap();
     if slot.is_some() {
         return Err("A scan is already running.".into());
     }
     let started = SystemTime::now();
     let mut child = Command::new(program)
-        .args(&args)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -261,11 +318,7 @@ fn scan(target: &str) -> Result<Scan, String> {
         let why = stderr.lines().chain(text.lines()).rev().find(|l| !l.trim().is_empty()).unwrap_or("no reason given");
         return Err(format!("The scan didn't finish: {why}"));
     }
-    result.time = now_ms();
-    result.target = target.into();
-    result.folder = folder_s;
     result.seconds = started.elapsed().map(|d| d.as_secs()).unwrap_or(0);
-    let _ = write_json(&saved_file(), &Saved { last: Some(result.clone()) });
     Ok(result)
 }
 
@@ -277,7 +330,19 @@ fn parse(text: &str) -> Scan {
     for line in text.lines() {
         if let Some(rest) = line.strip_suffix(" FOUND") {
             if let Some((path, name)) = rest.rsplit_once(": ") {
-                scan.found.push(Found { path: path.into(), name: name.into() });
+                if name.starts_with(LIMIT_PREFIX) {
+                    scan.skipped_count += 1;
+                    if scan.skipped.len() < MAX_SKIPPED {
+                        scan.skipped.push(Found { path: path.into(), name: name.into() });
+                    }
+                } else if let Some(f) = scan.found.iter_mut().find(|f| f.path == path) {
+                    // One line per match when it names them all.
+                    if !f.name.split(", ").any(|n| n == name) {
+                        f.name = format!("{}, {name}", f.name);
+                    }
+                } else {
+                    scan.found.push(Found { path: path.into(), name: name.into() });
+                }
             }
         } else if line.ends_with(" ERROR") {
             errors_listed += 1;
@@ -287,23 +352,48 @@ fn parse(text: &str) -> Scan {
             scan.errors = n.trim().parse().unwrap_or(0);
         }
     }
-    scan.errors = scan.errors.max(errors_listed);
+    // ClamAV counts files past a limit as errors too.
+    scan.errors = scan.errors.saturating_sub(scan.skipped_count).max(errors_listed);
     scan
 }
 
-/// The publication time of the newest definitions file, from the header
-/// every .cvd and .cld starts with: "ClamAV-VDB:10 Dec 2026 07-32 +0000:…".
-fn newest_definitions(dir: &Path) -> Option<u64> {
-    fs::read_dir(dir)
-        .ok()?
+/// Reads "ClamAV 1.5.5/28219/Tue Dec 22 …".
+fn engine_version() -> Option<String> {
+    let out = programs::run("clamscan", &["--version"]).ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    Some(text.trim().strip_prefix("ClamAV ")?.split('/').next()?.to_string())
+}
+
+/// The definitions in a folder, newest first, and when the last of them arrived.
+fn read_definitions(dir: &Path) -> (Vec<Definitions>, Option<u64>) {
+    let mut updated = None;
+    let mut list: Vec<Definitions> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "cvd" || x == "cld"))
         .filter_map(|e| {
+            let path = e.path();
             let mut head = [0u8; 512];
-            let n = fs::File::open(e.path()).and_then(|mut f| f.read(&mut head)).ok()?;
-            header_time(&String::from_utf8_lossy(&head[..n]))
+            let n = fs::File::open(&path).and_then(|mut f| f.read(&mut head)).ok()?;
+            let found = parse_header(&path.file_stem()?.to_string_lossy(), &String::from_utf8_lossy(&head[..n]))?;
+            let arrived = e.metadata().and_then(|m| m.modified()).ok().map(unix_ms);
+            updated = updated.max(arrived);
+            Some(found)
         })
-        .max()
+        .collect();
+    list.sort_by_key(|d| std::cmp::Reverse(d.published));
+    (list, updated)
+}
+
+/// Every .cvd and .cld starts with its date, version and number of
+/// signatures: "ClamAV-VDB:10 Dec 2026 07-32 +0000:28207:355100:…".
+fn parse_header(name: &str, head: &str) -> Option<Definitions> {
+    let published = header_time(head)?;
+    let mut fields = head.split(':').skip(2);
+    let version = fields.next()?.trim().parse().ok()?;
+    let signatures = fields.next()?.trim().parse().ok()?;
+    Some(Definitions { name: name.into(), version, signatures, published })
 }
 
 fn header_time(head: &str) -> Option<u64> {
@@ -337,7 +427,11 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    unix_ms(SystemTime::now())
+}
+
+fn unix_ms(t: SystemTime) -> u64 {
+    t.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -364,11 +458,60 @@ mod tests {
     }
 
     #[test]
+    fn tells_skipped_from_found_and_joins_matches() {
+        let s = parse(
+            "/a/big.bin: Heuristics.Limits.Exceeded.MaxFileSize FOUND\n/a/e: One FOUND\n/a/e: One FOUND\n\
+             /a/e: Two FOUND\nScanned files: 1\nTotal errors: 1\n",
+        );
+        assert_eq!(s.found, vec![Found { path: "/a/e".into(), name: "One, Two".into() }]);
+        assert_eq!((s.skipped.len(), s.skipped_count, s.errors), (1, 1, 0));
+    }
+
+    /// Runs the installed clamscan on the harmless EICAR test file:
+    /// `cargo test virus_scan::tests::live_check -- --ignored`
+    #[test]
+    #[ignore = "needs ClamAV and its definitions"]
+    fn live_check() {
+        let dir = std::env::temp_dir().join(format!("otm-virus-test-{}", std::process::id()));
+        let deep = (0..20).fold(dir.join("deep"), |d, i| d.join(i.to_string()));
+        let eicar = ["X5O!P%@AP[4\\PZX54(P^)7CC)7}$", "EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"].concat();
+        for d in [&deep, &dir.join("skip (me)")] {
+            fs::create_dir_all(d).unwrap();
+            fs::write(d.join("e.txt"), &eicar).unwrap();
+        }
+        fs::write(dir.join("e.iso"), &eicar).unwrap();
+        fs::File::create(dir.join("big.bin")).unwrap().set_len(101 << 20).unwrap();
+        let run = |o: &Options| {
+            let mut args = vec!["--recursive".to_string(), "--infected".into()];
+            args.extend(o.args(&home()));
+            args.extend(["--".into(), dir.to_string_lossy().into_owned()]);
+            run_scanner("clamscan", &args)
+        };
+        let skip_path = dir.join("skip (me)").to_string_lossy().into_owned();
+        let skipping = run(&options::tests::skipping(&["*.iso", &skip_path]));
+        let changed = run(&options::tests::everything_changed());
+        fs::remove_dir_all(&dir).unwrap();
+        let skipping = skipping.unwrap();
+        assert_eq!(
+            skipping.found.iter().map(|f| f.path.clone()).collect::<Vec<_>>(),
+            [deep.join("e.txt").to_string_lossy()]
+        );
+        assert_eq!((skipping.skipped_count, skipping.errors), (1, 0));
+        // clamscan refuses settings it doesn't know, so this shows it knows them all.
+        let changed = changed.unwrap();
+        assert_eq!((changed.found.len(), changed.skipped_count), (3, 0), "{:?}", changed.found);
+    }
+
+    #[test]
     fn reads_definition_dates() {
         assert_eq!(header_time("ClamAV-VDB:01 Jan 1970 00-00 +0000:1:2:"), Some(0));
         assert_eq!(header_time("ClamAV-VDB:02 Jan 1970 01-30 +0100:27000:"), Some((86_400 + 1800) * 1000));
         assert_eq!(header_time("ClamAV-VDB:16 Sep 2021 08-32 -0400:62:"), Some(1_631_795_520_000));
         assert_eq!(header_time("not a header"), None);
+        assert_eq!(
+            parse_header("daily", "ClamAV-VDB:01 Jan 1970 00-01 +0000:28219:355843:90:x"),
+            Some(Definitions { name: "daily".into(), version: 28219, signatures: 355_843, published: 60_000 })
+        );
     }
 
     #[test]

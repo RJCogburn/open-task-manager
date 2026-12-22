@@ -293,23 +293,46 @@ export type SavedAudits = { last: Audit | null; scores: [number, boolean, number
 /** What the Virus scan page knows about ClamAV on this computer. */
 export type VirusStatus = {
   installed: boolean;
-  /** When the newest virus definitions were published, in Unix milliseconds. */
-  definitions: number | null;
+  /** ClamAV's own version. */
+  engine: string | null;
+  /** The virus definitions on this computer, newest first. Times are in Unix milliseconds. */
+  definitions: { name: string; version: number; signatures: number; published: number }[];
+  /** When new definitions last arrived. */
+  updated: number | null;
   daemon: boolean;
   updater: boolean;
   clamui: boolean;
 };
 export type VirusFound = { path: string; name: string };
+export type VirusTarget = "downloads" | "home" | "folder";
 export type VirusScan = {
   time: number;
-  target: "downloads" | "home";
+  target: VirusTarget;
   folder: string;
   seconds: number;
   scanned: number | null;
   found: VirusFound[];
   errors: number;
+  /** Files past one of the limits; the list is cut short, the count isn't. */
+  skipped: VirusFound[];
+  skippedCount: number;
 };
 export type SavedVirusScan = { last: VirusScan | null };
+/** What the user changed; settings at their default aren't in it. */
+export type VirusOptions = {
+  switches: Record<string, boolean>;
+  limits: Record<string, number>;
+  skip: string[];
+  folder: string;
+};
+type VirusSetting = { id: string; group: string; label: string; hint: string };
+export type VirusOptionsPage = {
+  options: VirusOptions;
+  /** The groups the settings are in, in order. */
+  groups: string[];
+  switches: (VirusSetting & { default: boolean })[];
+  limits: (VirusSetting & { unit: string; default: number; min: number; max: number })[];
+};
 export type PluginInfo = {
   id: string;
   name: string;
@@ -503,11 +526,13 @@ export const api = {
   securityUndo: (index: number) => invoke<string>("security_undo", { index }),
   virusStatus: () => invoke<VirusStatus>("virus_status"),
   virusLast: () => invoke<SavedVirusScan>("virus_last"),
-  virusScan: (target: "downloads" | "home") => invoke<VirusScan>("virus_scan", { target }),
+  virusScan: (target: VirusTarget) => invoke<VirusScan>("virus_scan", { target }),
   virusCancel: () => invoke<void>("virus_cancel"),
   virusTrash: (path: string) => invoke<SavedVirusScan>("virus_trash", { path }),
   virusOpenClamui: () => invoke<void>("virus_open_clamui"),
-  virusEnableUpdates: () => invoke<void>("virus_enable_updates"),
+  virusUpdates: (action: "on" | "off" | "now") => invoke<void>("virus_updates", { action }),
+  virusOptions: () => invoke<VirusOptionsPage>("virus_options"),
+  virusOptionsSet: (options: VirusOptions) => invoke<VirusOptions>("virus_options_set", { options }),
   securityChanges: () => invoke<AuditChange[]>("security_changes"),
   slowdownFix: (fix: string, target: string | null) => invoke<string>("slowdown_fix", { fix, target }),
   pluginsList: () => invoke<PluginInfo[]>("plugins_list"),

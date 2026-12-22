@@ -20,7 +20,7 @@ system already has in one window, with live graphs.
 - **Installed Apps**: pacman, dpkg, rpm and Flatpak packages by size
 - **Startup**: everything that starts with the computer or when you log in (autostart apps, your services, system services, @reboot crontab lines) in one list, each with a switch, how long it held up start-up and the memory it uses now
 - **Security audit**: runs [Lynis](https://github.com/CISOfy/lynis) and explains each finding; safe fixes come with a button and can be undone, and findings best left alone on a desktop say why
-- **Virus scan**: checks Downloads or your whole home folder with [ClamAV](https://www.clamav.net/), shows how fresh the virus definitions are, and moves flagged files to the Trash on request; [ClamUI](https://clamui.com/) opens from the page for scheduled scans and quarantine
+- **Virus scan**: checks Downloads, your whole home folder or any other folder with [ClamAV](https://www.clamav.net/), with its scan settings all on the page; shows the virus definitions' versions and when they last updated; lists files that were too big to check fully, and moves flagged files to the Trash on request; [ClamUI](https://clamui.com/) opens from the page for scheduled scans and quarantine
 - **System tray**: keeps running, and logging, with the window closed; can start in the tray at login
 - **Desktop widgets**: a see-through panel with the readings you pick, and a [readings feed](docs/readings-feed.md) so Plasma widgets, GNOME extensions or conky can show them too
 - **Plugins**: pages other people write, loaded from a folder once you approve them; see [writing a plugin](docs/plugins.md)
