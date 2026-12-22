@@ -65,9 +65,11 @@ system already has in one window, with live graphs.
 </details>
 
 No account, no telemetry and no paid tier. The app contacts the internet only
-when you run the internet speed test or check for drive firmware, when you
-install a missing tool (through your package manager), and, if you agree to
-it, to ask GitHub once a day whether a newer version is out.
+when you run the internet speed test, check for drive firmware, install a
+missing tool (through your package manager) or update the virus definitions,
+and, if you agree to it, to ask GitHub once a day whether a newer version is
+out. With automatic updates on, ClamAV fetches new definitions by itself, and
+Lynis may check for a newer version of itself during a security audit.
 
 ## Install
 

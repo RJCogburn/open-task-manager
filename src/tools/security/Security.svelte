@@ -179,7 +179,8 @@
     </p>
     <p>
       <b>Full audit</b> asks for your password and runs every check. <b>Quick audit</b> needs no password but skips the
-      checks that need administrator rights. Neither changes anything; nothing leaves your computer.
+      checks that need administrator rights. Neither changes anything, and the results stay on
+      your computer. Lynis may check online for a newer version of itself.
     </p>
   </section>
 {:else if audit}
