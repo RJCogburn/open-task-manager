@@ -27,7 +27,6 @@ pkgbase = open-task-manager-git
 	optdepends = glmark2: graphics benchmark
 	optdepends = nvidia-utils: NVIDIA graphics card readings
 	optdepends = flatpak: list installed Flatpak apps
-	optdepends = ookla-speedtest-bin: internet speed test against speedtest.net servers (AUR, not open source)
 	provides = open-task-manager
 	conflicts = open-task-manager
 	options = !lto

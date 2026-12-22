@@ -29,7 +29,6 @@ optdepends=(
   'glmark2: graphics benchmark'
   'nvidia-utils: NVIDIA graphics card readings'
   'flatpak: list installed Flatpak apps'
-  'ookla-speedtest-bin: internet speed test against speedtest.net servers (AUR, not open source)'
 )
 provides=("$_pkgname")
 conflicts=("$_pkgname")
